@@ -1,0 +1,68 @@
+from __future__ import annotations
+
+import sqlite3
+
+import pytest
+
+import scripts.check_deployment as deployment_check
+
+
+def _fixture(tmp_path, monkeypatch):
+    monkeypatch.setattr(deployment_check, "ROOT", tmp_path)
+    (tmp_path / "frontend" / "dist").mkdir(parents=True)
+    (tmp_path / "frontend" / "dist" / "index.html").write_text("ok", encoding="utf-8")
+    db = tmp_path / "test.db"
+    sqlite3.connect(db).close()
+    return db
+
+
+def test_production_check_rejects_insecure_cookie_config(tmp_path, monkeypatch):
+    db = _fixture(tmp_path, monkeypatch)
+    monkeypatch.delenv("COOKIE_SECURE", raising=False)
+    monkeypatch.setenv("MEAL_AGENT_ALLOWED_ORIGINS", "https://meals.example.test")
+    with pytest.raises(RuntimeError, match="COOKIE_SECURE"):
+        deployment_check.check(True, "http://127.0.0.1:8000", db)
+
+
+def test_production_check_requires_https_origins(tmp_path, monkeypatch):
+    db = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("COOKIE_SECURE", "1")
+    monkeypatch.setenv("MEAL_AGENT_ALLOWED_ORIGINS", "http://meals.example.test")
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        deployment_check.check(True, "http://127.0.0.1:8000", db)
+
+
+@pytest.mark.parametrize("origin", [
+    "https://",
+    "https://*",
+    "https://meals.example.test/path",
+    "https://user@meals.example.test",
+    "https://meals.example.test:99999",
+])
+def test_production_check_rejects_malformed_https_origins(tmp_path, monkeypatch, origin):
+    db = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("COOKIE_SECURE", "1")
+    monkeypatch.setenv("MEAL_AGENT_ALLOWED_ORIGINS", origin)
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        deployment_check.check(True, "http://127.0.0.1:8000", db)
+
+
+def test_production_check_accepts_https_host_and_port(tmp_path, monkeypatch):
+    db = _fixture(tmp_path, monkeypatch)
+    monkeypatch.setenv("COOKIE_SECURE", "1")
+    monkeypatch.setenv("MEAL_AGENT_ALLOWED_ORIGINS", "https://meals.example.test:8443")
+    monkeypatch.setattr(deployment_check, "urlopen", lambda *args, **kwargs: _FakeResponse(200))
+
+    with pytest.raises(RuntimeError, match="匿名 API 请求应返回 401"):
+        deployment_check.check(True, "http://127.0.0.1:8000", db)
+
+
+class _FakeResponse:
+    def __init__(self, status):
+        self.status = status
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return False

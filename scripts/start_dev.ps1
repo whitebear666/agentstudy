@@ -1,0 +1,86 @@
+param(
+    [int]$ApiPort = 8000,
+    [int]$WebPort = 5173
+)
+
+$ErrorActionPreference = "Stop"
+$Root = Resolve-Path (Join-Path $PSScriptRoot "..")
+$Python = Join-Path $Root ".venv\Scripts\python.exe"
+$Frontend = Join-Path $Root "frontend"
+
+function Stop-PortProcess {
+    param([int]$Port)
+    $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
+    if ($conn) {
+        Write-Host "Stopping process on port $Port (PID $($conn.OwningProcess))"
+        Stop-Process -Id $conn.OwningProcess -Force
+    }
+}
+
+function Test-Http {
+    param([string]$Url)
+    try {
+        return (Invoke-WebRequest -Uri $Url -UseBasicParsing -TimeoutSec 5).StatusCode
+    } catch {
+        return "DOWN"
+    }
+}
+
+function Wait-ForHttp {
+    param([string]$Url, [int]$Attempts = 20)
+    for ($attempt = 0; $attempt -lt $Attempts; $attempt++) {
+        if ((Test-Http $Url) -eq 200) { return $true }
+        Start-Sleep -Seconds 1
+    }
+    return $false
+}
+
+if (!(Test-Path $Python)) {
+    throw "Python venv not found: $Python. Create it first, then install requirements.txt."
+}
+
+if (!(Test-Path (Join-Path $Frontend "node_modules"))) {
+    Write-Host "frontend/node_modules not found. Running npm install..."
+    Start-Process -FilePath "npm.cmd" -ArgumentList @("install") -WorkingDirectory $Frontend -Wait -NoNewWindow
+}
+
+$env:VITE_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
+$allowedOrigins = @($env:MEAL_AGENT_ALLOWED_ORIGINS -split "," | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+$allowedOrigins += "http://127.0.0.1:$WebPort", "http://localhost:$WebPort"
+$env:MEAL_AGENT_ALLOWED_ORIGINS = ($allowedOrigins | Select-Object -Unique) -join ","
+
+Write-Host "Checking Qwen key..."
+Start-Process -FilePath $Python -ArgumentList @("scripts\check_qwen_key.py") -WorkingDirectory $Root -Wait -NoNewWindow
+
+Stop-PortProcess -Port $ApiPort
+Stop-PortProcess -Port $WebPort
+
+Write-Host "Starting FastAPI on http://127.0.0.1:$ApiPort"
+$ApiLog = Join-Path $env:TEMP "meal-agent-api-$ApiPort.log"
+$ApiErrorLog = Join-Path $env:TEMP "meal-agent-api-$ApiPort-error.log"
+Start-Process -FilePath $Python -ArgumentList @("-m", "uvicorn", "api_server:app", "--host", "127.0.0.1", "--port", "$ApiPort") -WorkingDirectory $Root -WindowStyle Hidden -RedirectStandardOutput $ApiLog -RedirectStandardError $ApiErrorLog
+
+if (!(Wait-ForHttp "http://127.0.0.1:$ApiPort/api/health")) {
+    $detail = if (Test-Path $ApiErrorLog) { Get-Content $ApiErrorLog -Raw } else { "no stderr log" }
+    throw "FastAPI did not start. See $ApiErrorLog`n$detail"
+}
+
+Write-Host "Starting Vite on http://127.0.0.1:$WebPort"
+$ViteLog = Join-Path $env:TEMP "meal-agent-vite-$WebPort.log"
+$ViteErrorLog = Join-Path $env:TEMP "meal-agent-vite-$WebPort-error.log"
+Start-Process -FilePath "npm.cmd" -ArgumentList @("run", "dev", "--", "--host", "127.0.0.1", "--port", "$WebPort") -WorkingDirectory $Frontend -WindowStyle Hidden -RedirectStandardOutput $ViteLog -RedirectStandardError $ViteErrorLog
+
+if (!(Wait-ForHttp "http://127.0.0.1:$WebPort") -or !(Wait-ForHttp "http://127.0.0.1:$WebPort/api/health")) {
+    $detail = if (Test-Path $ViteErrorLog) { Get-Content $ViteErrorLog -Raw } else { "no stderr log" }
+    throw "Vite or its API proxy did not start. See $ViteErrorLog`n$detail"
+}
+$webStatus = Test-Http "http://127.0.0.1:$WebPort"
+$proxyStatus = Test-Http "http://127.0.0.1:$WebPort/api/health"
+
+Write-Host ""
+Write-Host "Development services are ready."
+Write-Host "- API: http://127.0.0.1:$ApiPort"
+Write-Host "- Web: http://127.0.0.1:$WebPort"
+Write-Host "- API docs: http://127.0.0.1:$ApiPort/docs"
+Write-Host "- Web status: $webStatus"
+Write-Host "- API proxy status: $proxyStatus"

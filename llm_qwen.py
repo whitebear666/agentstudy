@@ -17,6 +17,7 @@ from __future__ import annotations
 import json
 import os
 import urllib.request
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -27,7 +28,82 @@ class QwenAPIError(Exception):
 
 
 KEY_NAMES = ["QWEN_API_KEY", "DASHSCOPE_API_KEY", "ALIYUN_API_KEY"]
+COMPATIBLE_PROVIDERS = {
+    "deepseek": ("DeepSeek", "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL"),
+    "siliconflow": ("硅基流动", "SILICONFLOW_API_KEY", "SILICONFLOW_BASE_URL", "SILICONFLOW_MODEL"),
+    "openai": ("OpenAI", "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL"),
+}
+COMPATIBLE_ALIASES = {"openai_compatible", "openai", "deepseek", "siliconflow"}
 PROJECT_ROOT = Path(__file__).resolve().parent
+_provider_override: ContextVar[Optional[str]] = ContextVar("ai_provider_override", default=None)
+
+
+def set_provider_override(provider: Optional[str]):
+    return _provider_override.set(provider)
+
+
+def reset_provider_override(token) -> None:
+    _provider_override.reset(token)
+
+
+def available_providers() -> List[Dict[str, str]]:
+    providers = []
+    if _get_env_key(KEY_NAMES):
+        providers.append({"id": "qwen", "name": "通义千问", "model": _get_config_value("QWEN_MODEL", "qwen-turbo")})
+    generic = _generic_compatible_config()
+    if generic:
+        providers.append({
+            "id": "openai-compatible",
+            "name": _get_config_value("AI_PROVIDER_NAME", "兼容接口模型"),
+            "model": generic[1],
+        })
+    for provider_id, (name, key_name, base_name, model_name) in COMPATIBLE_PROVIDERS.items():
+        config = _named_compatible_config(key_name, base_name, model_name)
+        if config:
+            providers.append({"id": provider_id, "name": name, "model": config[1]})
+    return providers
+
+
+def get_default_provider() -> str:
+    """Resolve the configured default, falling back to the first usable model."""
+    configured = _get_config_value("AI_PROVIDER", "qwen").strip().lower()
+    providers = available_providers()
+    available = {item["id"] for item in providers}
+    if configured in available:
+        return configured
+    if configured in COMPATIBLE_ALIASES:
+        named_provider = "openai-compatible" if configured == "openai_compatible" else configured
+        if named_provider in available:
+            return named_provider
+        if "openai-compatible" in available:
+            return "openai-compatible"
+    if configured in {"qwen", "dashscope"} and "qwen" in available:
+        return "qwen"
+    return providers[0]["id"] if providers else configured
+
+
+def _normalize_chat_completions_url(base_url: str) -> str:
+    if not base_url.endswith("/chat/completions"):
+        return base_url.rstrip("/") + "/chat/completions"
+    return base_url
+
+
+def _named_compatible_config(key_name: str, base_name: str, model_name: str):
+    key = _get_env_key([key_name])
+    base_url = _get_config_value(base_name)
+    model = _get_config_value(model_name)
+    if not key or not base_url or not model:
+        return None
+    return key, model, _normalize_chat_completions_url(base_url)
+
+
+def _generic_compatible_config():
+    key = _get_env_key(["AI_API_KEY", "OPENAI_API_KEY", "DEEPSEEK_API_KEY", "SILICONFLOW_API_KEY"])
+    base_url = _get_config_value("AI_BASE_URL")
+    model = _get_config_value("AI_MODEL")
+    if not key or not base_url or not model:
+        return None
+    return key, model, _normalize_chat_completions_url(base_url)
 
 
 @dataclass
@@ -92,6 +168,50 @@ class QwenClient:
                 return content.strip()
 
         raise QwenAPIError(f"Cannot extract text from response: {obj}")
+
+
+@dataclass
+class OpenAICompatibleClient:
+    """Client for providers exposing the OpenAI Chat Completions protocol."""
+
+    api_key: str
+    model: str
+    base_url: str
+
+    def generate(self, prompt: str, system: Optional[str] = None, temperature: float = 0.2,
+                 response_format: Optional[dict] = None) -> str:
+        messages: List[Dict[str, str]] = []
+        if system:
+            messages.append({"role": "system", "content": system})
+        messages.append({"role": "user", "content": prompt})
+        payload: Dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+            "temperature": temperature,
+        }
+        if response_format:
+            payload["response_format"] = response_format
+        request = urllib.request.Request(
+            self.base_url,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=60) as response:
+                result = json.loads(response.read().decode("utf-8"))
+        except Exception as exc:
+            raise QwenAPIError(f"兼容模型接口请求失败: {exc}") from exc
+        try:
+            content = result["choices"][0]["message"]["content"]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise QwenAPIError(f"兼容模型接口响应格式异常: {result}") from exc
+        if not isinstance(content, str):
+            raise QwenAPIError("兼容模型接口未返回文本内容")
+        return content.strip()
 
 
 def _candidate_dotenv_paths() -> List[Path]:
@@ -161,22 +281,47 @@ def _read_windows_env_key(names: List[str]) -> Optional[str]:
 
 def _get_env_key(names: List[str]) -> Optional[str]:
     for name in names:
-        value = os.getenv(name)
-        if value:
-            return value
-
-    value = _read_windows_env_key(names)
-    if value:
-        return value
-
-    return _read_dotenv_key(names)
+        candidates = [os.getenv(name), _read_windows_env_key([name]), _read_dotenv_key([name])]
+        for value in candidates:
+            if value and value.strip() and value.strip().upper() not in {
+                "YOUR_API_KEY_HERE", "YOUR_PROVIDER_API_KEY", "CHANGEME", "CHANGE_ME", "REPLACE_ME"
+            }:
+                return value.strip()
+    return None
 
 
-def get_qwen_client() -> QwenClient:
-    key = _get_env_key(KEY_NAMES)
-    if not key:
-        raise QwenAPIError("Missing env var QWEN_API_KEY (also tried DASHSCOPE_API_KEY and .env)")
-    return QwenClient(api_key=key)
+def _get_config_value(name: str, default: str = "") -> str:
+    """Read non-secret provider settings from process env or the same local env files."""
+    value = os.getenv(name)
+    if value and value.strip():
+        return value.strip()
+    value = _read_windows_env_key([name])
+    if value and value.strip():
+        return value.strip()
+    value = _read_dotenv_key([name])
+    return value.strip() if value and value.strip() else default
+
+
+def get_qwen_client():
+    provider = (_provider_override.get() or get_default_provider()).strip().lower()
+    if provider in {"qwen", "dashscope"}:
+        key = _get_env_key(KEY_NAMES)
+        if not key:
+            raise QwenAPIError("缺少 QWEN_API_KEY（也支持 DASHSCOPE_API_KEY 和 .env）")
+        return QwenClient(api_key=key, model=_get_config_value("QWEN_MODEL", "qwen-turbo"))
+    if provider in COMPATIBLE_PROVIDERS:
+        _, key_name, base_name, model_name = COMPATIBLE_PROVIDERS[provider]
+        config = _named_compatible_config(key_name, base_name, model_name)
+        if config:
+            key, model, base_url = config
+            return OpenAICompatibleClient(api_key=key, model=model, base_url=base_url)
+    if provider in {"openai-compatible", *COMPATIBLE_ALIASES}:
+        config = _generic_compatible_config()
+        if config:
+            key, model, base_url = config
+            return OpenAICompatibleClient(api_key=key, model=model, base_url=base_url)
+        raise QwenAPIError("兼容模型需配置密钥、接口地址和模型名称")
+    raise QwenAPIError(f"不支持的 AI_PROVIDER: {provider}")
 
 
 def qwen_key_diagnostics() -> List[Dict[str, Any]]:

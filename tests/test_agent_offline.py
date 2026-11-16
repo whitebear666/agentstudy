@@ -17,7 +17,7 @@ import json
 import os
 
 from agent import GroceryMealAgent
-from models import Meal, MealSet, UserPrefs
+from models import Meal, MealSet, RecipeMeta, UserPrefs
 from prefs_extractor import extract_prefs_update_local
 from skills.cooking_profile import build_mealset_timeline, build_recipe_meta, mealset_total_time
 from skills.recipe_quality import clean_recipe_object
@@ -49,6 +49,12 @@ def test_agent_run_creates_outputs(tmp_path, monkeypatch):
 
     assert os.path.exists("output/meal_plan.md")
     assert os.path.exists("output/shopping_list.json")
+    assert os.path.exists("output/shopping_list_optimized.json")
+    with open("output/quality_report.json", "r", encoding="utf-8") as f:
+        report = json.load(f)
+    assert report["estimated_cost"] >= 0
+    assert report["price_basis"] == "模拟参考价，非实时门店报价"
+    assert report["budget_status"].startswith("模拟估价：")
 
     with open("output/shopping_list.json", "r", encoding="utf-8") as f:
         data = json.load(f)
@@ -119,6 +125,22 @@ def test_timeline_overlaps_waiting_time():
     assert mealset_total_time(mealset) < 60
     titles = [item.title for item in build_mealset_timeline(mealset)]
     assert any("等待时间" in title or "洗切" in title for title in titles)
+
+
+def test_today_status_changes_recipe_ranking():
+    agent = GroceryMealAgent(seed=0)
+    quick = Meal("快手青菜", {"青菜": "200g"}, ["快炒"], RecipeMeta(1, 15, 4.0))
+    elaborate = Meal("慢炖牛肉", {"牛肉": "300g"}, ["慢炖"], RecipeMeta(5, 60, 4.5))
+
+    tired = agent._prefer_by_today_status(
+        [elaborate, quick], {"energy": "low", "time_limit": 20, "appetite": "light"}
+    )
+    energetic = agent._prefer_by_today_status(
+        [quick, elaborate], {"energy": "high", "time_limit": 90, "appetite": "any"}
+    )
+
+    assert tired[0].name == "快手青菜"
+    assert energetic[0].name == "慢炖牛肉"
 
 
 def test_recipe_quality_cleans_noise_and_enriches_tags():

@@ -1,6 +1,30 @@
-# 今天吃点撒：买菜 / 食谱规划 Agent（从 0 手搓）
+# 今天吃点啥：买菜 / 食谱规划 Agent（从 0 手搓）
 
-这是一个从 0 开始实现的“买菜/食谱规划 Agent”最小可用版本（MVP）。
+这是一个本地优先的菜单规划应用：React + Vite 前端、FastAPI 后端、SQLite 用户数据，以及由 LangGraph 调度的专职菜单 Agent。
+
+## 当前版本快速开始
+
+Windows PowerShell 在项目根目录执行：
+
+```powershell
+.\scripts\start_dev.ps1
+```
+
+启动后打开 `http://127.0.0.1:5173`。脚本会启动前后端并检查 API 代理；Qwen key 放在项目根目录 `.env` 或服务器环境变量中，不要放到前端配置。
+
+- 项目结构和技术栈：[PROJECT_GUIDE.md](PROJECT_GUIDE.md)
+- Linux / Nginx 部署：[DEPLOY.md](DEPLOY.md)
+- 后端回归测试：`.venv\Scripts\python.exe -m pytest -q`
+- 前端回归测试：`cd frontend; npm test`
+- 前端生产构建：`cd frontend; npm run build`
+
+当前图工作流由 `app/agents/menu_graph.py` 协调：本地菜谱规划、结构质检、营养分析、预算分析和结果保存分别承担明确职责。营养与预算分析使用本地数据和参考估价，不是医疗建议或实时门店报价。
+
+---
+
+## 早期 MVP 说明
+
+以下内容记录项目早期的命令行和桌面入口；现在的网页应用以上面的快速开始和部署文档为准。
 
 它会根据人数、天数、预算、忌口、口味等偏好生成：
 
@@ -100,7 +124,7 @@ pip install -r requirements.txt
 
 ---
 
-## 运行方式 A：对话 UI（使用Qwen-Turbo 因为便宜🤣）
+## 旧桌面入口：Tkinter 对话 UI
 
 ### 1) 配置 API Key
 参考 `.env.example`，将你的 key 配置到环境变量（推荐）：
@@ -150,11 +174,18 @@ python main.py
 
 ```bash
 pytest -q
+
+cd frontend
+npm test
+npm run build
 ```
 
 ---
 
 ## 下一步计划
-- 硬件加入，系统将支持手机视觉方案或NFC
-- 接入HA平台
-- 将价格源扩展
+- 补跑 GitHub Actions 的 Linux 全流程，并根据结果修复跨平台问题
+- 在 Linux 主机实际演练首次部署、升级、备份与恢复
+- 继续提升食材营养和模拟价格数据的覆盖率，并清楚标注估算边界
+- 根据真实使用反馈优化移动端做饭与买菜流程
+
+当前核心能力已包括登录和多用户数据隔离、LangGraph 菜单校验与预算/营养分析、多模型配置、库存和菜单历史等。Linux 部署模板及冒烟检查见 [`DEPLOY.md`](DEPLOY.md)；首次部署和升级尚未在 Linux 主机上完成实操验证。

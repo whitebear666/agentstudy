@@ -41,6 +41,10 @@ class UserPrefs:
     dinner_style: Optional[str] = None
     health_goal: Optional[str] = None
     favorite_recipes: Optional[List[str]] = None
+    recent_recipes: Optional[List[str]] = None
+    feedback_avoid_recipes: Optional[List[str]] = None
+    clear_inventory_mode: bool = False
+    today_status: Optional[Dict[str, object]] = None
 
 
 @dataclass

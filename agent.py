@@ -71,20 +71,20 @@ def _is_valid_ingredient_name(name: str) -> bool:
 
 def _shopping_categories(shopping: Dict[str, str]) -> Dict[str, List[str]]:
     categories: Dict[str, List[str]] = {
-        "vegetables": [],
-        "protein": [],
-        "staples": [],
-        "seasonings": [],
-        "other": [],
+        "蔬菜区": [],
+        "肉蛋奶/蛋白质": [],
+        "主食区": [],
+        "调料区": [],
+        "其他": [],
     }
     rules = {
-        "vegetables": ("菜", "瓜", "豆角", "土豆", "番茄", "西红柿", "葱", "姜", "蒜", "椒", "蘑菇", "菇"),
-        "protein": ("肉", "鸡", "蛋", "鱼", "虾", "牛", "羊", "猪", "豆腐"),
-        "staples": ("米", "面", "饭", "粉", "饼", "馒头", "粥"),
-        "seasonings": ("盐", "糖", "油", "酱", "醋", "料酒", "蚝油", "味精", "胡椒"),
+        "蔬菜区": ("菜", "瓜", "豆角", "土豆", "番茄", "西红柿", "葱", "姜", "蒜", "椒", "蘑菇", "菇"),
+        "肉蛋奶/蛋白质": ("肉", "鸡", "蛋", "鱼", "虾", "牛", "羊", "猪", "豆腐"),
+        "主食区": ("米", "面", "饭", "粉", "饼", "馒头", "粥"),
+        "调料区": ("盐", "糖", "油", "酱", "醋", "料酒", "蚝油", "味精", "胡椒"),
     }
     for ingredient in shopping:
-        target = "other"
+        target = "其他"
         for category, keywords in rules.items():
             if any(keyword in ingredient for keyword in keywords):
                 target = category
@@ -131,6 +131,7 @@ def _is_recipe_meta_step(text: str) -> bool:
 
 class GroceryMealAgent:
     def __init__(self, seed: int | None = None):
+        self.output_dir = "output"
         self.read_json = ReadJsonTool()
         self.write_json = WriteJsonTool()
         self.write_text = WriteTextTool()
@@ -284,6 +285,24 @@ class GroceryMealAgent:
 
         return sorted(meals, key=score, reverse=True)
 
+    def _avoid_recent_and_feedback(self, meals: List[Meal], recent: Optional[List[str]], disliked: Optional[List[str]]) -> List[Meal]:
+        recent_terms = [item.strip() for item in (recent or []) if str(item).strip()]
+        disliked_terms = [item.strip() for item in (disliked or []) if str(item).strip()]
+        if not recent_terms and not disliked_terms:
+            return meals
+
+        def penalty(meal: Meal) -> int:
+            value = 0
+            for term in recent_terms:
+                if term == meal.name or term in meal.name or meal.name in term:
+                    value += 6
+            for term in disliked_terms:
+                if term == meal.name or term in meal.name or meal.name in term:
+                    value += 12
+            return value
+
+        return sorted(meals, key=penalty)
+
     def _prefer_by_health_goal(self, meals: List[Meal], goal: Optional[str]) -> List[Meal]:
         if not goal:
             return meals
@@ -316,6 +335,32 @@ class GroceryMealAgent:
             key=lambda meal: pantry_match_score(meal.ingredients.keys(), stock_priority),
             reverse=True,
         )
+
+    def _prefer_by_today_status(self, meals: List[Meal], status: Optional[Dict[str, object]]) -> List[Meal]:
+        if not status:
+            return meals
+        energy = str(status.get("energy", "normal"))
+        time_limit = int(status.get("time_limit", 0) or 0)
+        appetite = str(status.get("appetite", ""))
+
+        def score(meal: Meal) -> int:
+            value = 0
+            minutes = meal.meta.cook_time_minutes or 25
+            difficulty = meal.meta.difficulty or 2
+            if time_limit:
+                value += 8 if minutes <= time_limit else -min(12, (minutes - time_limit) // 5 + 2)
+            if energy == "low":
+                value += max(0, 5 - difficulty * 2)
+                value -= max(0, minutes - 30) // 10
+            elif energy == "high":
+                value += max(0, difficulty - 2)
+            if appetite == "light" and any(word in meal.name for word in ("清蒸", "白灼", "凉拌", "青菜", "豆腐", "汤")):
+                value += 3
+            if appetite == "hearty" and any(word in meal.name for word in ("炖", "红烧", "肉", "鱼", "鸡")):
+                value += 2
+            return value
+
+        return sorted(meals, key=score, reverse=True)
 
     def _pool(self, meals: List[Meal], meal_type: str) -> List[Meal]:
         # 用 tags.meal_type 分池；没有 tags 就返回全量（不强依赖）
@@ -364,23 +409,28 @@ class GroceryMealAgent:
             "prefer_protein": prefer_protein,
         }
 
-    def plan(self, prefs: UserPrefs, fridge_path: str = "data/fridge.json") -> Tuple[List[DayPlan], Dict[str, str]]:
+    def plan(self, prefs: UserPrefs, fridge_path: str = "data/fridge.json", pantry_data=None) -> Tuple[List[DayPlan], Dict[str, str]]:
         fridge = {}
         pantry = {}
         try:
             fridge = self.read_json.run(fridge_path)
         except Exception:
             fridge = {}
-        try:
-            pantry = self.read_json.run("data/pantry.json")
-        except Exception:
-            pantry = {}
+        if pantry_data is not None:
+            pantry = pantry_data
+        else:
+            try:
+                pantry = self.read_json.run("data/pantry.json")
+            except Exception:
+                pantry = {}
 
         meals = self._filter_recipes(prefs.avoid)
         if not meals:
             meals = DEFAULT_RECIPE_DB
 
         stock_priority = _stock_priority(fridge, pantry)
+        if prefs.clear_inventory_mode:
+            stock_priority = {name: value + 10 for name, value in stock_priority.items()}
 
         # 每一餐用自己的 style，如果没有则回退到全局 cuisine
         breakfast_style = prefs.breakfast_style or prefs.cuisine
@@ -389,23 +439,35 @@ class GroceryMealAgent:
 
         # 分别排序：餐次风格、健康目标、库存临期命中、收藏偏好逐层加权。
         meals_breakfast = self._prefer_favorites(
-            self._prefer_by_stock(
-                self._prefer_by_health_goal(self._prefer_by_style(meals, breakfast_style), prefs.health_goal),
-                stock_priority,
+            self._avoid_recent_and_feedback(
+                self._prefer_by_stock(
+                    self._prefer_by_today_status(self._prefer_by_health_goal(self._prefer_by_style(meals, breakfast_style), prefs.health_goal), prefs.today_status),
+                    stock_priority,
+                ),
+                prefs.recent_recipes,
+                prefs.feedback_avoid_recipes,
             ),
             prefs.favorite_recipes,
         )
         meals_lunch = self._prefer_favorites(
-            self._prefer_by_stock(
-                self._prefer_by_health_goal(self._prefer_by_style(meals, lunch_style), prefs.health_goal),
-                stock_priority,
+            self._avoid_recent_and_feedback(
+                self._prefer_by_stock(
+                    self._prefer_by_today_status(self._prefer_by_health_goal(self._prefer_by_style(meals, lunch_style), prefs.health_goal), prefs.today_status),
+                    stock_priority,
+                ),
+                prefs.recent_recipes,
+                prefs.feedback_avoid_recipes,
             ),
             prefs.favorite_recipes,
         )
         meals_dinner = self._prefer_favorites(
-            self._prefer_by_stock(
-                self._prefer_by_health_goal(self._prefer_by_style(meals, dinner_style), prefs.health_goal),
-                stock_priority,
+            self._avoid_recent_and_feedback(
+                self._prefer_by_stock(
+                    self._prefer_by_today_status(self._prefer_by_health_goal(self._prefer_by_style(meals, dinner_style), prefs.health_goal), prefs.today_status),
+                    stock_priority,
+                ),
+                prefs.recent_recipes,
+                prefs.feedback_avoid_recipes,
             ),
             prefs.favorite_recipes,
         )
@@ -498,6 +560,10 @@ class GroceryMealAgent:
         if prefs.dinner_style:
             lines.append(f"- 晚餐偏好：{prefs.dinner_style}")
         lines.append(f"- 忌口/过敏：{', '.join(prefs.avoid) if prefs.avoid else '无'}")
+        if prefs.clear_inventory_mode:
+            lines.append("- 清库存模式：开启，优先使用库存/临期食材")
+        if prefs.recent_recipes:
+            lines.append(f"- 最近吃过：{', '.join(prefs.recent_recipes[:8])}")
         lines.append("")
 
         def render_mealset(title: str, ms: MealSet) -> None:
@@ -585,7 +651,10 @@ class GroceryMealAgent:
 
         return "\n".join(lines)
 
-    def run(self, prefs: UserPrefs, save_output: bool = True) -> Tuple[List[DayPlan], Dict[str, str]]:
+    def run(
+        self, prefs: UserPrefs, save_output: bool = True, pantry_data=None,
+        shopping_optimizer=None, budget_enforcer=None,
+    ) -> Tuple[List[DayPlan], Dict[str, str]]:
         """
         执行菜单规划。
 
@@ -596,30 +665,46 @@ class GroceryMealAgent:
         返回:
             (day_plans, shopping_list): 生成的菜单计划和购物清单
         """
-        plans, shopping = self.plan(prefs)
+        from app.agents.menu_graph import run_menu_graph
+        from skills.budget_enforcer import BudgetEnforcerSkill
+        from skills.shopping_list_optimizer import ShoppingListOptimizer
 
-        if save_output:
-            md = self.render_markdown(prefs, plans)
-            self.write_text.run("output/meal_plan.md", md)
-            self.write_json.run("output/shopping_list.json", _shopping_payload(shopping))
+        if shopping_optimizer is None:
+            shopping_optimizer = ShoppingListOptimizer()
+        if budget_enforcer is None:
+            budget_enforcer = BudgetEnforcerSkill()
 
-            # 修复：手动构建 prefs 字典，因为 UserPrefs 是 dataclass 不是 Pydantic
-            prefs_dict = {
-                "people": prefs.people,
-                "days": prefs.days,
-                "budget": prefs.budget,
-                "avoid": prefs.avoid,
-                "cuisine": prefs.cuisine,
-                "has_kitchen": prefs.has_kitchen,
-                "dish_count": prefs.dish_count,
-                "meat_count": prefs.meat_count,
-                "vegetable_count": prefs.vegetable_count,
-                "breakfast_style": prefs.breakfast_style,
-                "lunch_style": prefs.lunch_style,
-                "dinner_style": prefs.dinner_style,
-                "health_goal": prefs.health_goal,
-                "favorite_recipes": prefs.favorite_recipes,
-            }
-            self.write_json.run("output/prefs.json", prefs_dict)
+        return run_menu_graph(
+            self,
+            prefs,
+            save_output=save_output,
+            pantry_data=pantry_data,
+            shopping_optimizer=shopping_optimizer,
+            budget_enforcer=budget_enforcer,
+        )
 
-        return plans, shopping
+    def _persist_output(self, prefs: UserPrefs, plans: List[DayPlan], shopping: Dict[str, str]) -> None:
+        md = self.render_markdown(prefs, plans)
+        self.write_text.run(f"{self.output_dir}/meal_plan.md", md)
+        self.write_json.run(f"{self.output_dir}/shopping_list.json", _shopping_payload(shopping))
+        prefs_dict = {
+            "people": prefs.people,
+            "days": prefs.days,
+            "budget": prefs.budget,
+            "avoid": prefs.avoid,
+            "cuisine": prefs.cuisine,
+            "has_kitchen": prefs.has_kitchen,
+            "dish_count": prefs.dish_count,
+            "meat_count": prefs.meat_count,
+            "vegetable_count": prefs.vegetable_count,
+            "breakfast_style": prefs.breakfast_style,
+            "lunch_style": prefs.lunch_style,
+            "dinner_style": prefs.dinner_style,
+            "health_goal": prefs.health_goal,
+            "favorite_recipes": prefs.favorite_recipes,
+            "recent_recipes": prefs.recent_recipes,
+            "feedback_avoid_recipes": prefs.feedback_avoid_recipes,
+            "clear_inventory_mode": prefs.clear_inventory_mode,
+            "today_status": prefs.today_status,
+        }
+        self.write_json.run(f"{self.output_dir}/prefs.json", prefs_dict)

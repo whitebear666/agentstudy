@@ -8,13 +8,19 @@
  */
 import React, { useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { resolveAccountProfile } from "./accountProfile.mjs";
 import {
   BookOpen,
   Ban,
+  CalendarDays,
+  CheckCircle2,
   ChefHat,
+  ChevronLeft,
+  ChevronRight,
   Clock3,
   Eye,
   Heart,
+  Home,
   Leaf,
   ListChecks,
   MessageCircle,
@@ -23,23 +29,31 @@ import {
   Send,
   ShoppingBag,
   Sparkles,
+  Save,
   Star,
   Trash2,
   Utensils,
   PackagePlus,
+  PlayCircle,
+  User,
   Download,
+  Plus,
 } from "lucide-react";
 import "./styles.css";
 
-const API_BASE = import.meta.env.VITE_API_BASE || "http://127.0.0.1:8000";
+const API_BASE = import.meta.env.VITE_API_BASE || "";
+const apiFetch = (url, options = {}) => fetch(url, { credentials: "include", ...options });
 
 const T = {
   appTitle: "\u4eca\u5929\u5403\u70b9\u5565",
   plan: "\u89c4\u5212",
   mini: "\u5c0f\u7a0b\u5e8f",
+  calendar: "日历",
   recipes: "\u83dc\u54c1",
   assistant: "\u52a9\u624b",
   pantry: "\u5e93\u5b58",
+  profile: "\u753b\u50cf",
+  backHome: "返回首页",
   formTitle: "\u586b\u5199\u89c4\u5212\u4fe1\u606f",
   generate: "\u751f\u6210\u83dc\u5355",
   generating: "\u751f\u6210\u4e2d",
@@ -50,6 +64,7 @@ const T = {
   dishCount: "\u6bcf\u9910\u51e0\u9053\u83dc",
   meatCount: "\u51e0\u8364",
   vegCount: "\u51e0\u7d20",
+  clearInventoryMode: "\u6e05\u5e93\u5b58\u6a21\u5f0f",
   healthGoal: "\u5065\u5eb7\u76ee\u6807",
   avoid: "\u5fcc\u53e3/\u8fc7\u654f",
   breakfastStyle: "\u65e9\u9910\u504f\u597d",
@@ -83,11 +98,24 @@ const T = {
   selectedOnly: "\u53ea\u770b\u5df2\u9009",
   clearSelected: "\u6e05\u7a7a\u9009\u62e9",
   addToList: "\u52a0\u5165\u6e05\u5355",
+  addCustomRecipe: "\u6dfb\u52a0\u5bb6\u5e38\u83dc",
+  customRecipeHint: "\u628a\u81ea\u5df1\u5bb6\u5e38\u505a\u7684\u83dc\u5b58\u8fdb\u83dc\u54c1\u5e93\uff0c\u4e0b\u6b21\u89c4\u5212\u4e5f\u80fd\u7528\u3002",
+  recipeName: "\u83dc\u540d",
+  ingredientLines: "\u98df\u6750\uff08\u6bcf\u884c\u4e00\u4e2a\uff09",
+  stepLines: "\u6b65\u9aa4\uff08\u6bcf\u884c\u4e00\u6b65\uff09",
+  saveRecipe: "\u4fdd\u5b58\u83dc\u8c31",
   selected: "\u5df2\u9009\u62e9",
   favorite: "\u6536\u85cf",
   favorited: "\u5df2\u6536\u85cf",
   favoriteMenu: "\u6536\u85cf\u8fd9\u4efd\u83dc\u5355",
   favoriteMenus: "\u6536\u85cf\u83dc\u5355",
+  markEaten: "\u4eca\u5929\u5403\u4e86",
+  likeDish: "\u559c\u6b22",
+  tooExpensive: "\u592a\u8d35",
+  tooSpicy: "\u592a\u8fa3",
+  consumeMeal: "\u6211\u5df2\u505a\u5b8c\u8fd9\u9910",
+  consumeDone: "\u5df2\u6263\u51cf\u5e93\u5b58",
+  tooTrouble: "\u592a\u9ebb\u70e6",
   blacklist: "\u4e0d\u559c\u6b22",
   blacklisted: "\u5df2\u5c4f\u853d",
   hideBlacklisted: "\u9690\u85cf\u9ed1\u540d\u5355",
@@ -133,9 +161,39 @@ const T = {
   detail: "\u8be6\u60c5",
   close: "\u5173\u95ed",
   currentMenu: "\u5f53\u524d\u83dc\u5355",
+  weeklyCalendar: "菜单日历",
+  calendarHint: "生成菜单后，可以按天查看早中晚安排。",
+  noCalendar: "还没有可展示的日历",
   quickActions: "\u5feb\u6377\u64cd\u4f5c",
+  planReasons: "\u4e3a\u4ec0\u4e48\u8fd9\u6837\u63a8\u8350",
+  recentEaten: "\u6700\u8fd1\u5403\u8fc7",
+  tasteProfile: "\u6211\u5bb6\u5e38\u5403",
+  editTasteProfile: "编辑个人画像",
+  applyProfile: "应用到菜单表单",
+  profileSaved: "画像已保存",
+  commonCuisine: "常吃菜系",
+  dislikedIngredients: "不爱吃的食材",
+  preferredBudget: "常用预算",
+  preferredTime: "偏好烹饪时间",
+  preferredRatio: "偏好荤素比例",
+  householdSize: "家庭人数",
+  weekdayDinner: "工作日晚餐",
+  weekendMeal: "周末餐",
+  preferenceMemory: "\u53e3\u5473\u8bb0\u5fc6",
+  rememberedAvoid: "\u5df2\u8bb0\u4f4f\u907f\u5f00",
+  dishFeedback: "\u83dc\u54c1\u53cd\u9988",
+  commonPantry: "\u5bb6\u91cc\u5e38\u5907",
+  clearMemory: "\u6e05\u7a7a\u8bb0\u5fc6",
+  startCooking: "\u5f00\u59cb\u505a\u996d",
+  cookingMode: "\u505a\u996d\u6a21\u5f0f",
+  prevStep: "\u4e0a\u4e00\u6b65",
+  nextStep: "\u4e0b\u4e00\u6b65",
+  finishCooking: "\u5b8c\u6210",
+  exportMemo: "\u5907\u5fd8\u5f55\u683c\u5f0f",
+  addShoppingItem: "\u52a0\u4e00\u9879",
+  itemName: "\u7269\u54c1\u540d",
   dismiss: "\u5173\u95ed",
-  preference: "Preferences",
+  preference: "偏好设置",
   breakfast: "\u65e9\u9910",
   lunch: "\u5348\u9910",
   dinner: "\u665a\u9910",
@@ -146,7 +204,37 @@ const T = {
   minutes: "\u5206\u949f",
   difficulty: "\u96be\u5ea6",
   score: "\u8bc4\u5206",
+  todayStatus: "今天的状态",
+  energy: "今天精力",
+  lowEnergy: "有点累",
+  normalEnergy: "状态正常",
+  highEnergy: "精力充足",
+  timeAvailable: "可用做饭时间",
+  appetite: "今天想吃",
+  appetiteAny: "都可以",
+  appetiteLight: "清淡一些",
+  appetiteHearty: "想吃得满足",
+  minutesEstimate: "分钟（估算）",
 };
+
+const categoryLabels = {
+  vegetables: "蔬菜区",
+  protein: "肉蛋奶/蛋白质",
+  proteins: "肉蛋奶/蛋白质",
+  staples: "主食区",
+  seasonings: "调料区",
+  fruits: "水果区",
+  other: "其他",
+  others: "其他",
+};
+
+function displayCategoryName(category) {
+  return categoryLabels[category] || category;
+}
+
+function splitChineseList(value) {
+  return String(value || "").split(/[\uFF0C,\s、]+/).map((item) => item.trim()).filter(Boolean);
+}
 
 const initialPrefs = {
   people: 2,
@@ -161,6 +249,21 @@ const initialPrefs = {
   lunch_style: "",
   dinner_style: T.light,
   health_goal: "",
+  clear_inventory_mode: false,
+  today_status: { energy: "normal", time_limit: 45, appetite: "any" },
+};
+
+const initialTasteProfile = {
+  household_size: 2,
+  common_cuisine: "家常、清淡",
+  disliked_ingredients: "",
+  usual_budget: 100,
+  preferred_time: "30分钟内",
+  meat_count: 1,
+  vegetable_count: 2,
+  dish_count: 3,
+  weekday_dinner: "清淡、快手、少油",
+  weekend_meal: "可以稍微丰富一点",
 };
 
 const quickPrompts = [
@@ -247,12 +350,46 @@ function downloadText(filename, text, type = "text/plain;charset=utf-8") {
   URL.revokeObjectURL(url);
 }
 
+function shoppingMemoText(shopping) {
+  const groups = shopping?.categories || {};
+  const items = shopping?.items || shopping || {};
+  if (Object.keys(groups).length) {
+    return Object.entries(groups)
+      .map(([category, names]) => `${displayCategoryName(category)}\n${names.map((name) => `- [ ] ${name} ${items[name] || ""}`.trim()).join("\n")}`)
+      .join("\n\n");
+  }
+  return Object.entries(items).map(([name, qty]) => `- [ ] ${name} ${qty}`).join("\n");
+}
+
 function cleanRecipeSteps(steps = []) {
   return steps
     .map((step) => String(step || "").replace(/^\d+[\.、]\s*/, "").trim())
     .filter((step) => step && !step.includes("\u9884\u4f30") && !step.includes("![") && !/^https?:\/\//.test(step))
     .filter((step) => step.length <= 180)
     .slice(0, 12);
+}
+
+function mealIngredients(meal) {
+  const names = Object.values(meal?.parts || {})
+    .filter(Boolean)
+    .flatMap((dish) => Object.keys(dish.ingredients || {}));
+  return [...new Set(names.filter(Boolean))];
+}
+
+function parseIngredientLines(text) {
+  return String(text || "")
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .reduce((acc, line) => {
+      const match = line.match(/^(.+?)[\s:：,-]+(.+)$/);
+      if (match) {
+        acc[match[1].trim()] = match[2].trim();
+      } else {
+        acc[line] = "适量";
+      }
+      return acc;
+    }, {});
 }
 
 function expiryState(expiryDate) {
@@ -376,7 +513,7 @@ function ExpiringPantryAlert({ items, onGenerate, loading }) {
   return (
     <section className="expiring-alert">
       <div>
-        <p className="eyebrow">Pantry Alert</p>
+        <p className="eyebrow">库存提醒</p>
         <h2><Clock3 size={21} /> {T.expiringTitle}</h2>
         <p>{T.expiringHint}</p>
       </div>
@@ -405,7 +542,7 @@ function PlanningForm({ form, setForm, onGenerate, loading, blacklistedCount, fa
     <section className="panel form-panel">
       <div className="panel-header">
         <div>
-          <p className="eyebrow">Meal Form</p>
+          <p className="eyebrow">菜单表单</p>
           <h2><ListChecks size={21} /> {T.formTitle}</h2>
         </div>
         <button className="primary-action" disabled={loading} onClick={onGenerate}>
@@ -458,18 +595,45 @@ function PlanningForm({ form, setForm, onGenerate, loading, blacklistedCount, fa
             {[T.fatLoss, T.muscle, T.maintain, T.gain].map((item) => <option key={item}>{item}</option>)}
           </select>
         </Field>
+        <label className="field toggle-field">
+          <span>{T.clearInventoryMode}</span>
+          <input type="checkbox" checked={!!form.clear_inventory_mode} onChange={(e) => update("clear_inventory_mode", e.target.checked)} />
+        </label>
         <Field label={T.avoid}>
-          <input value={form.avoid} onChange={(e) => update("avoid", e.target.value)} placeholder="\u9999\u83dc\u3001\u8fa3\u6912\u3001\u725b\u5976" />
+          <input value={form.avoid} onChange={(e) => update("avoid", e.target.value)} placeholder="香菜、辣椒、牛奶" />
         </Field>
         <Field label={T.breakfastStyle}>
-          <input value={form.breakfast_style} onChange={(e) => update("breakfast_style", e.target.value)} placeholder="\u7ca5\u3001\u9762\u3001\u6e05\u6de1" />
+          <input value={form.breakfast_style} onChange={(e) => update("breakfast_style", e.target.value)} placeholder="粥、面、清淡" />
         </Field>
         <Field label={T.lunchStyle}>
-          <input value={form.lunch_style} onChange={(e) => update("lunch_style", e.target.value)} placeholder="\u8981\u8089\u3001\u5c11\u6cb9" />
+          <input value={form.lunch_style} onChange={(e) => update("lunch_style", e.target.value)} placeholder="要肉、少油" />
         </Field>
         <Field label={T.dinnerStyle}>
-          <input value={form.dinner_style} onChange={(e) => update("dinner_style", e.target.value)} placeholder="\u6e05\u6de1\u3001\u5c11\u4e3b\u98df" />
+          <input value={form.dinner_style} onChange={(e) => update("dinner_style", e.target.value)} placeholder="清淡、少主食" />
         </Field>
+      </div>
+      <div className="today-status-panel">
+        <div className="today-status-heading">
+          <strong>{T.todayStatus}</strong>
+          <span>按今天的精力、时间和食欲调整推荐</span>
+        </div>
+        <div className="form-grid today-status-grid">
+          <Field label={T.energy}>
+            <select value={form.today_status?.energy || "normal"} onChange={(e) => update("today_status", { ...form.today_status, energy: e.target.value })}>
+              <option value="low">{T.lowEnergy}</option><option value="normal">{T.normalEnergy}</option><option value="high">{T.highEnergy}</option>
+            </select>
+          </Field>
+          <Field label={T.timeAvailable}>
+            <select value={form.today_status?.time_limit || 45} onChange={(e) => update("today_status", { ...form.today_status, time_limit: Number(e.target.value) })}>
+              {[20, 30, 45, 60, 90].map((value) => <option key={value} value={value}>{value} {T.minutesEstimate}</option>)}
+            </select>
+          </Field>
+          <Field label={T.appetite}>
+            <select value={form.today_status?.appetite || "any"} onChange={(e) => update("today_status", { ...form.today_status, appetite: e.target.value })}>
+              <option value="any">{T.appetiteAny}</option><option value="light">{T.appetiteLight}</option><option value="hearty">{T.appetiteHearty}</option>
+            </select>
+          </Field>
+        </div>
       </div>
     </section>
   );
@@ -479,7 +643,7 @@ function dishKey(day, mealType, partType, name) {
   return `${day}:${mealType}:${partType}:${name}`;
 }
 
-function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRerollDay, fixedDishKeys, onToggleFixed }) {
+function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRerollDay, onMarkEaten, onFeedbackAvoid, onConsumeMeal, fixedDishKeys, onToggleFixed }) {
   if (!menu?.length) return null;
   return (
     <div className="menu-editor">
@@ -495,7 +659,10 @@ function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRero
               <section className="menu-meal-block" key={`${day.day}-${mealType}`}>
                 <div className="meal-block-header">
                   <h4>{meal?.title || mealLabel}</h4>
-                  <button onClick={() => onRerollMeal(day.day, mealType)}><RefreshCw size={15} /> {T.rerollMeal}</button>
+                  <div className="meal-block-actions">
+                    <button onClick={() => onConsumeMeal(meal)}><CheckCircle2 size={15} /> {T.consumeMeal}</button>
+                    <button onClick={() => onRerollMeal(day.day, mealType)}><RefreshCw size={15} /> {T.rerollMeal}</button>
+                  </div>
                 </div>
                 <div className="menu-dish-grid">
                   {partTypes.map(([partType, partLabel]) => {
@@ -525,6 +692,8 @@ function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRero
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u5feb\u624b")}><RefreshCw size={15} /> {T.replaceFast}</button>
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u7d20\u83dc")}><RefreshCw size={15} /> {T.replaceVeg}</button>
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u9ad8\u86cb\u767d \u8089")}><RefreshCw size={15} /> {T.replaceProtein}</button>
+                          <button onClick={() => onMarkEaten(dish.name)}><ListChecks size={15} /> {T.markEaten}</button>
+                          <button onClick={() => onFeedbackAvoid(dish.name)}><Ban size={15} /> {T.tooTrouble}</button>
                           <button disabled={isFixed} onClick={() => onRemove(day.day, mealType, partType)}><Trash2 size={15} /> {T.remove}</button>
                         </div>
                       </div>
@@ -539,6 +708,7 @@ function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRero
                         <div className="timeline-item" key={`${day.day}-${mealType}-${item.offset_minutes}-${item.title}`}>
                           <strong>T+{item.offset_minutes}</strong>
                           <p>{item.title}</p>
+                          {item.detail ? <small>{item.detail}</small> : null}
                         </div>
                       ))}
                     </div>
@@ -568,19 +738,69 @@ function renderPlanLine(line, index) {
   return null;
 }
 
-function MealPlanView({ artifacts, onInspect, onReplace, onRemove, onRerollMeal, onRerollDay, fixedDishKeys, onToggleFixed }) {
+function PlanReasons({ reasons }) {
+  if (!reasons?.length) return null;
+  return (
+    <div className="plan-reasons">
+      <span>{T.planReasons}</span>
+      {reasons.map((reason) => <em key={reason}>{reason}</em>)}
+    </div>
+  );
+}
+
+function PlanQualityReport({ report }) {
+  if (!report) return null;
+  const nutrition = report.nutrition_by_day || [];
+  return (
+    <div className="plan-reasons" aria-label="菜单质量检查">
+      <span>规划检查</span>
+      <em>{report.planned_days} 天</em>
+      <em>{report.shopping_item_count} 项待购</em>
+      {report.budget_status ? <em>{report.budget_status}</em> : null}
+      {Number.isFinite(report.estimated_cost) ? <em>参考总价 ¥{report.estimated_cost.toFixed(1)}</em> : null}
+      {Number.isFinite(report.budget_remaining_estimate) ? <em>预算差额 ¥{report.budget_remaining_estimate.toFixed(1)}</em> : null}
+      {Object.entries(report.estimated_cost_by_category || {}).map(([category, amount]) => (
+        <em key={`cost-${category}`}>{category}约 ¥{Number(amount).toFixed(1)}</em>
+      ))}
+      {(report.budget_suggestions || []).map((item) => (
+        <em key={`saving-${item.original_item}`}>
+          可省钱替换：{item.original_item}换成{item.suggested_item}，约省 ¥{Number(item.savings).toFixed(1)}
+        </em>
+      ))}
+      {report.price_basis ? <em>{report.price_basis}</em> : null}
+      {nutrition.map((day) => (
+        <React.Fragment key={day.day}>
+          <em>第{day.day}天估算 {Math.round(day.total?.calories || 0)} 千卡</em>
+          {day.unknown_ingredients?.length ? <em>第{day.day}天营养库未收录：{day.unknown_ingredients.join("、")}</em> : null}
+        </React.Fragment>
+      ))}
+      {(report.health_goal_assessments || []).map((item) => (
+        <em key={`goal-${item.day}`}>
+          {item.status === "insufficient_data"
+            ? `第${item.day}天目标评估：数据不足，缺少${item.unknown_ingredients?.join("、")}`
+            : `第${item.day}天目标建议：${item.suggestions?.length ? item.suggestions.join("；") : "估算指标符合当前目标区间"}`}
+        </em>
+      ))}
+      {report.nutrition_notice ? <small>{report.nutrition_notice}</small> : null}
+    </div>
+  );
+}
+
+function MealPlanView({ artifacts, onInspect, onReplace, onRemove, onRerollMeal, onRerollDay, onMarkEaten, onFeedbackAvoid, onConsumeMeal, fixedDishKeys, onToggleFixed }) {
   const sections = useMemo(() => splitPlan(artifacts.mealPlanMarkdown), [artifacts.mealPlanMarkdown]);
   const hasMenu = artifacts.menu?.length;
   return (
     <section className="panel plan-panel">
       <div className="panel-header">
         <div>
-          <p className="eyebrow">Meal Plan</p>
+          <p className="eyebrow">菜单规划</p>
           <h2><ChefHat size={22} /> {T.mealPlan}</h2>
         </div>
       </div>
 
       <div className="plan-scroll">
+        <PlanReasons reasons={artifacts.planReasons} />
+        <PlanQualityReport report={artifacts.qualityReport} />
         {hasMenu ? (
           <MenuEditor
             menu={artifacts.menu}
@@ -589,6 +809,9 @@ function MealPlanView({ artifacts, onInspect, onReplace, onRemove, onRerollMeal,
             onRemove={onRemove}
             onRerollMeal={onRerollMeal}
             onRerollDay={onRerollDay}
+            onMarkEaten={onMarkEaten}
+            onFeedbackAvoid={onFeedbackAvoid}
+            onConsumeMeal={onConsumeMeal}
             fixedDishKeys={fixedDishKeys}
             onToggleFixed={onToggleFixed}
           />
@@ -610,6 +833,81 @@ function MealPlanView({ artifacts, onInspect, onReplace, onRemove, onRerollMeal,
   );
 }
 
+function CalendarView({ menu, onInspect, onGenerate, loading }) {
+  const [selectedDay, setSelectedDay] = useState(1);
+  useEffect(() => {
+    if (menu?.length && !menu.some((day) => day.day === selectedDay)) {
+      setSelectedDay(menu[0].day);
+    }
+  }, [menu, selectedDay]);
+  const activeDay = menu?.find((day) => day.day === selectedDay) || menu?.[0];
+
+  return (
+    <section className="calendar-layout">
+      <div className="calendar-hero">
+        <p className="eyebrow">菜单日历</p>
+        <h2><CalendarDays size={24} /> {T.weeklyCalendar}</h2>
+        <p>{T.calendarHint}</p>
+        <button className="primary-action" onClick={onGenerate} disabled={loading}>
+          <Sparkles size={17} />
+          {loading ? T.generating : T.generate}
+        </button>
+      </div>
+
+      {menu?.length ? (
+        <>
+          <div className="calendar-days">
+            {menu.map((day) => (
+              <button className={activeDay?.day === day.day ? "active" : ""} key={day.day} onClick={() => setSelectedDay(day.day)}>
+                Day {day.day}
+              </button>
+            ))}
+          </div>
+          <div className="calendar-grid">
+            {mealTypes.map(([mealType, mealLabel]) => {
+              const meal = activeDay?.meals?.[mealType];
+              const dishes = Object.values(meal?.parts || {}).filter(Boolean);
+              return (
+                <article className="calendar-meal" key={mealType}>
+                  <div className="calendar-meal-head">
+                    <span>{meal?.title || mealLabel}</span>
+                    <em>{meal?.total_time_minutes || dishes.reduce((sum, dish) => sum + (dish.meta?.cook_time_minutes || 0), 0) || "-"} {T.minutes}</em>
+                  </div>
+                  {dishes.length ? (
+                    <div className="calendar-dishes">
+                      {dishes.map((dish) => (
+                        <button key={`${mealType}-${dish.name}`} onClick={() => onInspect(dish.name)}>
+                          <strong>{dish.name}</strong>
+                          <small>{dish.meta?.cook_time_minutes || 25} {T.minutes} · {T.difficulty} {stars(dish.meta?.difficulty)}</small>
+                        </button>
+                      ))}
+                    </div>
+                  ) : (
+                    <p className="muted">{T.noMenuHint}</p>
+                  )}
+                  {meal?.timeline?.length ? (
+                    <div className="calendar-timeline">
+                      {meal.timeline.slice(0, 5).map((item) => (
+                        <span key={`${mealType}-${item.offset_minutes}-${item.title}`}>T+{item.offset_minutes} {item.title}{item.detail ? `：${item.detail}` : ""}</span>
+                      ))}
+                    </div>
+                  ) : null}
+                </article>
+              );
+            })}
+          </div>
+        </>
+      ) : (
+        <div className="empty-state">
+          <CalendarDays size={34} />
+          <h3>{T.noCalendar}</h3>
+          <p>{T.calendarHint}</p>
+        </div>
+      )}
+    </section>
+  );
+}
+
 function RecipeBrowser({
   recipes,
   selectedNames,
@@ -624,6 +922,11 @@ function RecipeBrowser({
   onToggleBlacklist,
   checkedItems,
   setCheckedItems,
+  onStartCooking,
+  customRecipeForm,
+  setCustomRecipeForm,
+  onSaveCustomRecipe,
+  onDishFeedback,
 }) {
   const [query, setQuery] = useState("");
   const [selectedOnly, setSelectedOnly] = useState(false);
@@ -647,12 +950,16 @@ function RecipeBrowser({
     setSelectedNames((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name]));
   }
 
+  function updateCustomRecipe(key, value) {
+    setCustomRecipeForm((prev) => ({ ...prev, [key]: value }));
+  }
+
   return (
     <section className="recipe-layout">
       <div className="panel recipe-list-panel">
         <div className="panel-header">
           <div>
-            <p className="eyebrow">Recipes</p>
+            <p className="eyebrow">菜品库</p>
             <h2><BookOpen size={21} /> {T.recipeLibrary}</h2>
           </div>
         </div>
@@ -688,11 +995,37 @@ function RecipeBrowser({
       </div>
 
       <div className="panel recipe-detail-panel">
+        <section className="custom-recipe-box">
+          <div>
+            <p className="eyebrow">自定义菜谱</p>
+            <h3><Plus size={18} /> {T.addCustomRecipe}</h3>
+            <p className="muted">{T.customRecipeHint}</p>
+          </div>
+          <div className="custom-recipe-grid">
+            <Field label={T.recipeName}>
+              <input value={customRecipeForm.name} onChange={(e) => updateCustomRecipe("name", e.target.value)} placeholder="土豆烧肉" />
+            </Field>
+            <Field label={T.minutes}>
+              <input type="number" min="1" value={customRecipeForm.cook_time_minutes} onChange={(e) => updateCustomRecipe("cook_time_minutes", e.target.value)} />
+            </Field>
+            <Field label={T.difficulty}>
+              <input type="number" min="1" max="5" value={customRecipeForm.difficulty} onChange={(e) => updateCustomRecipe("difficulty", e.target.value)} />
+            </Field>
+            <Field label={T.ingredientLines}>
+              <textarea value={customRecipeForm.ingredientsText} onChange={(e) => updateCustomRecipe("ingredientsText", e.target.value)} placeholder={"土豆 2个\n五花肉 300g\n生抽 适量"} />
+            </Field>
+            <Field label={T.stepLines}>
+              <textarea value={customRecipeForm.stepsText} onChange={(e) => updateCustomRecipe("stepsText", e.target.value)} placeholder={"土豆切块\n五花肉煸出油\n加调料焖熟"} />
+            </Field>
+          </div>
+          <button className="primary-action" onClick={onSaveCustomRecipe}><Plus size={16} /> {T.saveRecipe}</button>
+        </section>
+
         {active ? (
           <>
             <div className="panel-header">
               <div>
-                <p className="eyebrow">Recipe Detail</p>
+                <p className="eyebrow">菜品详情</p>
                 <h2><ChefHat size={22} /> {active.name}</h2>
               </div>
               <button className={selectedNames.includes(active.name) ? "select-action selected" : "select-action"} onClick={() => toggle(active.name)}>
@@ -705,7 +1038,11 @@ function RecipeBrowser({
               <IconBadge icon={Sparkles}>{active.meta?.score || 4.0}/5</IconBadge>
             </div>
             <div className="recipe-preference-actions">
+              <button onClick={() => onStartCooking(active)}><PlayCircle size={15} /> {T.startCooking}</button>
+              <button onClick={() => onDishFeedback(active.name, "like")}><Heart size={15} /> {T.likeDish}</button>
               <button className={isFavorite ? "active" : ""} onClick={() => onToggleFavorite(active.name)}><Heart size={15} /> {isFavorite ? T.favorited : T.favorite}</button>
+              <button onClick={() => onDishFeedback(active.name, "expensive")}><ShoppingBag size={15} /> {T.tooExpensive}</button>
+              <button onClick={() => onDishFeedback(active.name, "spicy")}><Ban size={15} /> {T.tooSpicy}</button>
               <button className={isBlacklisted ? "danger active" : "danger"} onClick={() => onToggleBlacklist(active.name)}><Ban size={15} /> {isBlacklisted ? T.blacklisted : T.blacklist}</button>
             </div>
             <div className="detail-columns">
@@ -733,7 +1070,7 @@ function RecipeBrowser({
       </div>
 
       <div className="panel compact">
-        <p className="eyebrow">Selected Shopping</p>
+        <p className="eyebrow">已选菜品清单</p>
         <h2><ShoppingBag size={21} /> {T.selectedShopping}</h2>
         <p className="muted">{selectedNames.length ? `${T.selected} ${selectedNames.length} \u9053\u83dc` : T.selectedHint}</p>
         {selectedNames.length ? (
@@ -761,7 +1098,7 @@ function PantryPage({ pantryItems, pantryForm, setPantryForm, onAddPantry, onDel
       <div className="panel form-panel">
         <div className="panel-header">
           <div>
-            <p className="eyebrow">Pantry</p>
+            <p className="eyebrow">库存管理</p>
             <h2><PackagePlus size={21} /> {T.addPantry}</h2>
           </div>
           <button className="primary-action" onClick={onAddPantry}>
@@ -772,13 +1109,13 @@ function PantryPage({ pantryItems, pantryForm, setPantryForm, onAddPantry, onDel
         <p className="form-note">{T.pantryHint}</p>
         <div className="form-grid pantry-form-grid">
           <Field label={T.pantryName}>
-            <input value={pantryForm.name} onChange={(e) => update("name", e.target.value)} placeholder="\u9e21\u86cb" />
+            <input value={pantryForm.name} onChange={(e) => update("name", e.target.value)} placeholder="鸡蛋" />
           </Field>
           <Field label={T.quantity}>
             <input type="number" min="0" value={pantryForm.quantity} onChange={(e) => update("quantity", e.target.value)} />
           </Field>
           <Field label={T.unit}>
-            <input value={pantryForm.unit} onChange={(e) => update("unit", e.target.value)} placeholder="\u4e2a/g/\u65a4" />
+            <input value={pantryForm.unit} onChange={(e) => update("unit", e.target.value)} placeholder="个/g/斤" />
           </Field>
           <Field label={T.category}>
             <select value={pantryForm.category} onChange={(e) => update("category", e.target.value)}>
@@ -794,7 +1131,7 @@ function PantryPage({ pantryItems, pantryForm, setPantryForm, onAddPantry, onDel
       </div>
 
       <div className="panel compact pantry-list-panel">
-        <p className="eyebrow">Current Pantry</p>
+        <p className="eyebrow">当前库存</p>
         <h2><Utensils size={21} /> {T.pantry}</h2>
         {pantryItems.length ? (
           <ul className="pantry-list">
@@ -827,12 +1164,200 @@ function PantryPage({ pantryItems, pantryForm, setPantryForm, onAddPantry, onDel
   );
 }
 
+function ProfileTagGroup({ title, items, emptyText, onClear }) {
+  return (
+    <section className="profile-card">
+      <div className="profile-card-head">
+        <h3>{title}</h3>
+        {items?.length && onClear ? <button onClick={onClear}>{T.clearMemory}</button> : null}
+      </div>
+      {items?.length ? (
+        <div className="profile-tags">
+          {items.slice(0, 18).map((item) => <span key={item}>{item}</span>)}
+        </div>
+      ) : (
+        <p className="muted">{emptyText}</p>
+      )}
+    </section>
+  );
+}
+
+function ModelSettings() {
+  const [data, setData] = useState({ providers: [], selected: "" });
+  const [message, setMessage] = useState("");
+  useEffect(() => {
+    apiFetch(`${API_BASE}/api/settings/models`).then((r) => r.ok ? r.json() : null).then((value) => value && setData(value)).catch(() => {});
+  }, []);
+  async function choose(provider) {
+    setData((current) => ({ ...current, selected: provider }));
+    const response = await apiFetch(`${API_BASE}/api/settings/models`, {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ provider }),
+    });
+    setMessage(response.ok ? "模型偏好已保存" : "保存失败，请确认服务器已配置该模型");
+    if (!response.ok) {
+      const current = await apiFetch(`${API_BASE}/api/settings/models`).then((r) => r.json());
+      setData(current);
+    }
+  }
+  return (
+    <section className="panel" style={{ marginTop: 16 }}>
+      <div className="panel-header"><div><p className="eyebrow">AI 服务</p><h2>模型选择</h2></div></div>
+      {data.providers.length ? <label>当前模型 <select value={data.selected || ""} onChange={(e) => choose(e.target.value)}>{data.providers.map((item) => <option key={item.id} value={item.id}>{item.name} · {item.model}</option>)}</select></label> : <p>服务器尚未配置可用模型。</p>}
+      <p className="muted">密钥由服务器保管，不会发送到浏览器。{message}</p>
+    </section>
+  );
+}
+
+function ProfilePage({
+  form,
+  tasteProfile,
+  setTasteProfile,
+  onApplyProfile,
+  pantryItems,
+  recentEaten,
+  setRecentEaten,
+  feedbackAvoidRecipes,
+  setFeedbackAvoidRecipes,
+  favoriteRecipes,
+  setFavoriteRecipes,
+  blacklistedRecipes,
+  setBlacklistedRecipes,
+  favoriteMenus,
+  setFavoriteMenus,
+  dishFeedback,
+  setDishFeedback,
+}) {
+  const profile = { ...initialTasteProfile, ...tasteProfile };
+  const pantryNames = pantryItems.map((item) => item.name).filter(Boolean);
+  const preferenceLines = [
+    `${T.people}: ${profile.household_size || form.people}`,
+    `${T.budget}: ¥${profile.usual_budget || form.budget || "-"}`,
+    `${T.cuisine}: ${profile.common_cuisine || form.cuisine || T.home}`,
+    `${T.dishCount}: ${profile.dish_count || form.dish_count}道 / ${profile.meat_count ?? form.meat_count}荤${profile.vegetable_count ?? form.vegetable_count}素`,
+    `${T.dinnerStyle}: ${profile.weekday_dinner || form.dinner_style || T.light}`,
+    `${T.preferredTime}: ${profile.preferred_time || "-"}`,
+    `${T.healthGoal}: ${form.health_goal || T.none}`,
+  ];
+
+  function updateProfile(key, value) {
+    setTasteProfile((prev) => ({ ...prev, [key]: value }));
+  }
+
+  return (
+    <section className="profile-layout">
+      <div className="profile-hero">
+        <p className="eyebrow">口味画像</p>
+        <h2><User size={24} /> {T.tasteProfile}</h2>
+        <p>这里汇总你在项目里留下的口味、库存、收藏和反馈，生成菜单时会一起参考。</p>
+        <div className="profile-summary">
+          {preferenceLines.map((line) => <span key={line}>{line}</span>)}
+        </div>
+      </div>
+
+      <section className="profile-editor panel">
+        <div className="panel-header">
+          <div>
+            <p className="eyebrow">个人设置</p>
+            <h2><User size={22} /> {T.editTasteProfile}</h2>
+          </div>
+          <button className="primary-action" onClick={onApplyProfile}><Save size={16} /> {T.applyProfile}</button>
+        </div>
+        <div className="form-grid profile-form-grid">
+          <Field label={T.householdSize}>
+            <input type="number" min="1" max="10" value={profile.household_size} onChange={(e) => updateProfile("household_size", e.target.value)} />
+          </Field>
+          <Field label={T.commonCuisine}>
+            <input value={profile.common_cuisine} onChange={(e) => updateProfile("common_cuisine", e.target.value)} placeholder="家常、川菜、粤菜、减脂餐" />
+          </Field>
+          <Field label={T.dislikedIngredients}>
+            <input value={profile.disliked_ingredients} onChange={(e) => updateProfile("disliked_ingredients", e.target.value)} placeholder="香菜、内脏、苦瓜" />
+          </Field>
+          <Field label={T.preferredBudget}>
+            <input type="number" min="0" value={profile.usual_budget} onChange={(e) => updateProfile("usual_budget", e.target.value)} />
+          </Field>
+          <Field label={T.preferredTime}>
+            <input value={profile.preferred_time} onChange={(e) => updateProfile("preferred_time", e.target.value)} placeholder="工作日30分钟内" />
+          </Field>
+          <Field label={T.dishCount}>
+            <input type="number" min="1" max="6" value={profile.dish_count} onChange={(e) => updateProfile("dish_count", e.target.value)} />
+          </Field>
+          <Field label={T.meatCount}>
+            <input type="number" min="0" max="6" value={profile.meat_count} onChange={(e) => updateProfile("meat_count", e.target.value)} />
+          </Field>
+          <Field label={T.vegCount}>
+            <input type="number" min="0" max="6" value={profile.vegetable_count} onChange={(e) => updateProfile("vegetable_count", e.target.value)} />
+          </Field>
+          <Field label={T.weekdayDinner}>
+            <input value={profile.weekday_dinner} onChange={(e) => updateProfile("weekday_dinner", e.target.value)} placeholder="清淡、快手、少油" />
+          </Field>
+          <Field label={T.weekendMeal}>
+            <input value={profile.weekend_meal} onChange={(e) => updateProfile("weekend_meal", e.target.value)} placeholder="可以复杂一点、适合招待朋友" />
+          </Field>
+        </div>
+      </section>
+
+      <div className="profile-grid">
+        <ProfileTagGroup title={T.recentEaten} items={recentEaten} emptyText="点「今天吃了」后会记到这里。" onClear={() => setRecentEaten([])} />
+        <ProfileTagGroup title={T.rememberedAvoid} items={feedbackAvoidRecipes} emptyText="点「太麻烦」后会降低推荐权重。" onClear={() => setFeedbackAvoidRecipes([])} />
+        <ProfileTagGroup title={T.favorite} items={favoriteRecipes} emptyText="收藏菜品后会优先推荐。" onClear={() => setFavoriteRecipes([])} />
+        <ProfileTagGroup title={T.blacklist} items={blacklistedRecipes} emptyText="不喜欢的菜会尽量避开。" onClear={() => setBlacklistedRecipes([])} />
+        <ProfileTagGroup title={T.dishFeedback} items={dishFeedback.map((item) => `${item.name} · ${item.type}`)} emptyText="在菜品详情里点喜欢/太贵/太辣后会出现在这里。" onClear={() => setDishFeedback([])} />
+        <ProfileTagGroup title={T.commonPantry} items={pantryNames} emptyText="在库存页加入家里常备食材。" />
+        <ProfileTagGroup title={T.favoriteMenus} items={favoriteMenus.map((item) => item.title)} emptyText="收藏整份菜单后会显示在这里。" onClear={() => setFavoriteMenus([])} />
+      </div>
+    </section>
+  );
+}
+
+function CookingModeModal({ recipe, stepIndex, setStepIndex, onClose, onFinish }) {
+  if (!recipe) return null;
+  const steps = cleanRecipeSteps(recipe.steps);
+  const safeSteps = steps.length ? steps : ["\u6309\u98df\u6750\u51c6\u5907\u3001\u52a0\u70ed\u3001\u8c03\u5473\u548c\u88c5\u76d8\u7684\u987a\u5e8f\u5b8c\u6210\u8fd9\u9053\u83dc\u3002"];
+  const current = Math.max(0, Math.min(stepIndex, safeSteps.length - 1));
+  const progress = Math.round(((current + 1) / safeSteps.length) * 100);
+
+  return (
+    <div className="modal-backdrop">
+      <section className="modal-panel cooking-panel">
+        <div className="modal-header">
+          <div>
+            <p className="eyebrow">{T.cookingMode}</p>
+            <h2><ChefHat size={22} /> {recipe.name}</h2>
+          </div>
+          <button onClick={onClose}>{T.close}</button>
+        </div>
+        <div className="recipe-metrics">
+          <IconBadge icon={Clock3}>{recipe.meta?.cook_time_minutes || 25} {T.minutes}</IconBadge>
+          <IconBadge icon={Star}>{T.difficulty} {stars(recipe.meta?.difficulty)}</IconBadge>
+          <IconBadge icon={Sparkles}>{current + 1}/{safeSteps.length}</IconBadge>
+        </div>
+        <div className="cooking-progress"><span style={{ width: `${progress}%` }} /></div>
+        <div className="cooking-step">
+          <span>第 {current + 1} 步</span>
+          <p>{safeSteps[current]}</p>
+        </div>
+        <div className="cooking-ingredients">
+          {Object.entries(recipe.ingredients || {}).slice(0, 12).map(([name, qty]) => <span key={name}>{name} {qty}</span>)}
+        </div>
+        <div className="step-controls">
+          <button disabled={current === 0} onClick={() => setStepIndex(current - 1)}><ChevronLeft size={16} /> {T.prevStep}</button>
+          {current < safeSteps.length - 1 ? (
+            <button className="primary-action" onClick={() => setStepIndex(current + 1)}>{T.nextStep} <ChevronRight size={16} /></button>
+          ) : (
+            <button className="primary-action" onClick={onFinish}><CheckCircle2 size={16} /> {T.finishCooking}</button>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+}
+
 function ChatPanel({ messages, input, setInput, onSend, loading }) {
   return (
     <section className="panel chat-panel">
       <div className="panel-header">
         <div>
-          <p className="eyebrow">Qwen Agent</p>
+          <p className="eyebrow">通义千问助手</p>
           <h2><MessageCircle size={21} /> {T.chatTitle}</h2>
         </div>
         <span className={loading ? "status busy" : "status"}>{loading ? T.thinking : T.online}</span>
@@ -856,7 +1381,7 @@ function ChatPanel({ messages, input, setInput, onSend, loading }) {
       </div>
 
       <form className="composer" onSubmit={(event) => { event.preventDefault(); onSend(); }}>
-        <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="\u4e5f\u53ef\u4ee5\u76f4\u63a5\u8bf4\uff1a\u4e00\u8364\u4e24\u7d20\uff0c\u9884\u7b97150\uff0c\u751f\u6210" />
+        <input value={input} onChange={(event) => setInput(event.target.value)} placeholder="也可以直接说：一荤两素，预算150，生成" />
         <button disabled={loading || !input.trim()} type="submit" title={T.send}>
           <Send size={18} />
           {T.send}
@@ -869,28 +1394,74 @@ function ChatPanel({ messages, input, setInput, onSend, loading }) {
 function ShoppingList({ shopping, checkedItems, setCheckedItems }) {
   const [collapsed, setCollapsed] = useState([]);
   const [hideDone, setHideDone] = useState(false);
-  const items = shoppingItems(shopping);
+  const [editableItems, setEditableItems] = useState({});
+  const [manualItem, setManualItem] = useState({ name: "", qty: "" });
+  const sourceItems = useMemo(() => Object.fromEntries(shoppingItems(shopping)), [shopping]);
+  useEffect(() => {
+    setEditableItems(sourceItems);
+  }, [sourceItems]);
+  const items = Object.entries(editableItems).slice(0, 40);
   const categories = shopping?.categories || {};
   const grouped = Object.keys(categories).length
     ? Object.entries(categories).map(([category, names]) => [
         category,
-        names.map((name) => [name, (shopping?.items || {})[name] || "\u9002\u91cf/\u6309\u9700"]),
+        names.filter((name) => editableItems[name] != null).map((name) => [name, editableItems[name] || "\u9002\u91cf/\u6309\u9700"]),
       ])
     : [["\u5176\u4ed6", items]];
-  if (!items.length) return <p className="muted">{T.shoppingEmpty}</p>;
+  const categorizedNames = new Set(Object.values(categories).flat());
+  const manualGroup = Object.keys(categories).length
+    ? [["\u624b\u52a8\u6e05\u5355", items.filter(([name]) => !categorizedNames.has(name))]]
+    : [];
+  const finalGroups = [...grouped, ...manualGroup].filter(([, categoryItems]) => categoryItems.length);
+
+  function updateShoppingQty(name, qty) {
+    setEditableItems((prev) => ({ ...prev, [name]: qty }));
+  }
+
+  function deleteShoppingItem(name) {
+    setEditableItems((prev) => {
+      const next = { ...prev };
+      delete next[name];
+      return next;
+    });
+    setCheckedItems((prev) => prev.filter((item) => item !== name));
+  }
+
+  function addManualShoppingItem() {
+    const name = manualItem.name.trim();
+    if (!name) return;
+    setEditableItems((prev) => ({ ...prev, [name]: manualItem.qty.trim() || "\u9002\u91cf" }));
+    setManualItem({ name: "", qty: "" });
+  }
+
+  if (!items.length && !manualItem.name) return (
+    <div className="shopping-groups">
+      <p className="muted">{T.shoppingEmpty}</p>
+      <div className="shopping-edit-row">
+        <input value={manualItem.name} onChange={(e) => setManualItem((prev) => ({ ...prev, name: e.target.value }))} placeholder={T.itemName} />
+        <input value={manualItem.qty} onChange={(e) => setManualItem((prev) => ({ ...prev, qty: e.target.value }))} placeholder={T.quantity} />
+        <button onClick={addManualShoppingItem}><Plus size={15} /> {T.addShoppingItem}</button>
+      </div>
+    </div>
+  );
   return (
     <div className="shopping-groups">
-      <button className={hideDone ? "tool-chip active" : "tool-chip"} onClick={() => setHideDone((value) => !value)}>
-        {T.hideDone}
-      </button>
-      {grouped.map(([category, categoryItems]) => {
+      <div className="shopping-edit-row">
+        <button className={hideDone ? "tool-chip active" : "tool-chip"} onClick={() => setHideDone((value) => !value)}>
+          {T.hideDone}
+        </button>
+        <input value={manualItem.name} onChange={(e) => setManualItem((prev) => ({ ...prev, name: e.target.value }))} placeholder={T.itemName} />
+        <input value={manualItem.qty} onChange={(e) => setManualItem((prev) => ({ ...prev, qty: e.target.value }))} placeholder={T.quantity} />
+        <button onClick={addManualShoppingItem}><Plus size={15} /> {T.addShoppingItem}</button>
+      </div>
+      {finalGroups.map(([category, categoryItems]) => {
         const visibleItems = hideDone ? categoryItems.filter(([name]) => !checkedItems.includes(name)) : categoryItems;
         const isCollapsed = collapsed.includes(category);
         if (!visibleItems.length && hideDone) return null;
         return (
           <section className="shopping-category" key={category}>
             <button className="category-header" onClick={() => toggleStoredItem(collapsed, setCollapsed, category)}>
-              <span>{category}</span>
+              <span>{displayCategoryName(category)}</span>
               <em>{visibleItems.length}</em>
             </button>
             {!isCollapsed ? (
@@ -907,7 +1478,8 @@ function ShoppingList({ shopping, checkedItems, setCheckedItems }) {
                         />
                         <span>{name}</span>
                       </label>
-                      <em>{qty}</em>
+                      <input className="shopping-qty-input" value={qty} onChange={(e) => updateShoppingQty(name, e.target.value)} />
+                      <button className="shopping-delete" onClick={() => deleteShoppingItem(name)} title={T.remove}><Trash2 size={14} /></button>
                     </li>
                   );
                 })}
@@ -925,7 +1497,7 @@ function MenuHistory({ history, onRestore, onInspect }) {
     <section className="panel compact">
       <div className="panel-header tight">
         <div>
-          <p className="eyebrow">History</p>
+          <p className="eyebrow">历史记录</p>
           <h2><Clock3 size={21} /> {T.menuHistory}</h2>
         </div>
       </div>
@@ -951,7 +1523,7 @@ function FavoriteMenuList({ favorites, onRestore, onInspect }) {
     <section className="panel compact">
       <div className="panel-header tight">
         <div>
-          <p className="eyebrow">Saved</p>
+          <p className="eyebrow">收藏菜单</p>
           <h2><Heart size={21} /> {T.favoriteMenus}</h2>
         </div>
       </div>
@@ -972,7 +1544,7 @@ function FavoriteMenuList({ favorites, onRestore, onInspect }) {
   );
 }
 
-function SidePanel({ artifacts, checkedItems, setCheckedItems, menuHistory, favoriteMenus, onRestoreHistory, onInspectHistory, onFavoriteMenu }) {
+function SidePanel({ artifacts, checkedItems, setCheckedItems, menuHistory, favoriteMenus, recentEaten, onRestoreHistory, onInspectHistory, onFavoriteMenu }) {
   const prefs = artifacts.prefs || {};
   return (
     <aside className="side-stack">
@@ -981,6 +1553,7 @@ function SidePanel({ artifacts, checkedItems, setCheckedItems, menuHistory, favo
         <div className="export-actions">
           <button onClick={() => downloadText("meal_plan.md", artifacts.mealPlanMarkdown || "")}><Download size={15} /> {T.exportMenu}</button>
           <button onClick={() => downloadText("shopping_list.json", JSON.stringify(artifacts.shoppingList || {}, null, 2), "application/json;charset=utf-8")}><Download size={15} /> {T.exportShopping}</button>
+          <button onClick={() => downloadText("shopping_memo.txt", shoppingMemoText(artifacts.shoppingList))}><Download size={15} /> {T.exportMemo}</button>
           <button onClick={onFavoriteMenu}><Heart size={15} /> {T.favoriteMenu}</button>
         </div>
         <div className="stats-grid">
@@ -989,19 +1562,28 @@ function SidePanel({ artifacts, checkedItems, setCheckedItems, menuHistory, favo
           <Stat icon={ShoppingBag} label={T.budget} value={prefs.budget ? `¥${prefs.budget}` : "-"} />
           <Stat icon={Sparkles} label={T.cuisine} value={prefs.cuisine || "-"} />
           <Stat icon={Utensils} label={T.dishCount} value={prefs.dish_count ? `${prefs.dish_count}\u9053` : "-"} />
-          <Stat icon={Leaf} label="\u8364\u7d20" value={prefs.meat_count != null || prefs.vegetable_count != null ? `${prefs.meat_count ?? "-"}\u8364${prefs.vegetable_count ?? "-"}\u7d20` : "-"} />
+          <Stat icon={Leaf} label="荤素" value={prefs.meat_count != null || prefs.vegetable_count != null ? `${prefs.meat_count ?? "-"}荤${prefs.vegetable_count ?? "-"}素` : "-"} />
         </div>
       </section>
 
       <section className="panel compact">
         <div className="panel-header tight">
           <div>
-            <p className="eyebrow">Shopping</p>
+            <p className="eyebrow">购物清单</p>
             <h2><ShoppingBag size={21} /> {T.allShopping}</h2>
           </div>
         </div>
         <ShoppingList shopping={artifacts.shoppingList} checkedItems={checkedItems} setCheckedItems={setCheckedItems} />
       </section>
+
+      {recentEaten.length ? (
+        <section className="panel compact">
+          <p className="eyebrow">{T.recentEaten}</p>
+          <div className="selected-tags">
+            {recentEaten.slice(0, 10).map((name) => <button key={name}>{name}</button>)}
+          </div>
+        </section>
+      ) : null}
 
       <MenuHistory history={menuHistory} onRestore={onRestoreHistory} onInspect={onInspectHistory} />
       <FavoriteMenuList favorites={favoriteMenus} onRestore={onRestoreHistory} onInspect={onInspectHistory} />
@@ -1026,7 +1608,7 @@ function MiniProgramView({
   return (
     <section className="mini-shell">
       <div className="mini-hero">
-        <p className="eyebrow">Mini App</p>
+        <p className="eyebrow">小程序视图</p>
         <h2>{T.appTitle}</h2>
         <p>{prefs.people ? `${prefs.people}\u4eba · ${prefs.days || 1}\u5929 · ${prefs.cuisine || T.home}` : T.noMenuHint}</p>
         <div className="mini-actions">
@@ -1095,8 +1677,80 @@ function MiniProgramView({
   );
 }
 
+function AuthPage({ onAuthenticated }) {
+  const [mode, setMode] = useState("login");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function submit(event) {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const response = await fetch(`${API_BASE}/api/auth/${mode}`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "登录失败");
+      onAuthenticated(result.user);
+    } catch (err) {
+      setError(err.message || "无法连接服务");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="auth-shell">
+      <form className="auth-panel" onSubmit={submit}>
+        <p className="eyebrow">个人厨房</p>
+        <h1>{mode === "login" ? "欢迎回来" : "创建你的账号"}</h1>
+        <p>登录后保存你的口味画像、库存和菜单记录</p>
+        {mode === "register" ? <p className="privacy-copy">只需要邮箱和密码。不会要求手机号、生日或真实姓名；昵称和头像可在进入后再设置，也可以跳过。</p> : null}
+        <label className="field"><span>邮箱</span><input type="email" required autoComplete="email" value={email} onChange={(event) => setEmail(event.target.value)} /></label>
+        <label className="field"><span>密码</span><input type="password" required minLength={10} autoComplete={mode === "login" ? "current-password" : "new-password"} value={password} onChange={(event) => setPassword(event.target.value)} /><small>至少 10 位</small></label>
+        {error ? <p className="auth-error">{error}</p> : null}
+        <button className="primary-action" type="submit" disabled={busy}>{busy ? "请稍候…" : mode === "login" ? "登录" : "注册并登录"}</button>
+        <button className="auth-mode" type="button" onClick={() => { setMode(mode === "login" ? "register" : "login"); setError(""); }}>{mode === "login" ? "还没有账号？立即注册" : "已有账号？返回登录"}</button>
+      </form>
+    </main>
+  );
+}
+
+function ProfileSetup({ initial = {}, onDone }) {
+  const [name, setName] = useState(initial.display_name || "");
+  const [avatar, setAvatar] = useState(initial.avatar || "🍳");
+  const avatars = ["🍳", "🥬", "🍅", "🥕", "🍜", "🍚"];
+  return (
+    <main className="auth-shell">
+      <section className="auth-panel">
+        <p className="eyebrow">首次使用 · 可跳过</p>
+        <h1>给厨房助手一个称呼</h1>
+        <p>昵称和图标只用于你的账户显示，不需要上传真实照片。</p>
+        <label className="field"><span>昵称（选填）</span><input maxLength={32} value={name} onChange={(event) => setName(event.target.value)} placeholder="例如：小林的厨房" /></label>
+        <div className="field"><span>选择一个头像图标</span><div className="avatar-options">{avatars.map((item) => <button type="button" key={item} aria-label={`选择头像${item}`} className={avatar === item ? "selected" : ""} onClick={() => setAvatar(item)}>{item}</button>)}</div></div>
+        <div className="privacy-notice"><strong>你的数据与隐私</strong><p>画像、库存和菜单记录保存在本应用所在的服务器，可随时导出或删除。使用在线 AI 助手时，你发送的对话内容会传给配置的模型服务处理；不要在对话中输入密码、住址等敏感信息。</p></div>
+        <button className="primary-action" onClick={() => onDone({ ...initial, display_name: name.trim(), avatar, onboarding_complete: true })}>保存并进入</button>
+        <button className="auth-mode" onClick={() => onDone({ ...initial, onboarding_complete: true })}>暂时跳过</button>
+      </section>
+    </main>
+  );
+}
+
 function App() {
-  const [activeView, setActiveView] = useState("plan");
+  const [authUser, setAuthUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [profileLoaded, setProfileLoaded] = useState(false);
+  const [profileOwnerId, setProfileOwnerId] = useState(null);
+  const [profileLoadError, setProfileLoadError] = useState("");
+  const [profileReloadKey, setProfileReloadKey] = useState(0);
+  const [accountProfile, setAccountProfile] = useState({});
+  const [activeView, setActiveView] = useState("mini");
   const [form, setForm] = useState(initialPrefs);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
@@ -1107,14 +1761,21 @@ function App() {
   const [activeRecipeName, setActiveRecipeName] = useState("");
   const [pantryItems, setPantryItems] = useState([]);
   const [pantryForm, setPantryForm] = useState({ name: "", quantity: 1, unit: "\u4efd", category: "\u5176\u4ed6", expiry_date: "" });
+  const [customRecipeForm, setCustomRecipeForm] = useState({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2 });
   const [notice, setNotice] = useState(null);
   const [detailItem, setDetailItem] = useState(null);
+  const [cookingRecipe, setCookingRecipe] = useState(null);
+  const [cookingStepIndex, setCookingStepIndex] = useState(0);
   const [menuHistory, setMenuHistory] = useStoredJson("mealPlanner.menuHistory", []);
   const [favoriteMenus, setFavoriteMenus] = useStoredJson("mealPlanner.favoriteMenus", []);
+  const [tasteProfile, setTasteProfile] = useStoredJson("mealPlanner.tasteProfile", initialTasteProfile);
+  const [recentEaten, setRecentEaten] = useStoredJson("mealPlanner.recentEaten", []);
+  const [feedbackAvoidRecipes, setFeedbackAvoidRecipes] = useStoredJson("mealPlanner.feedbackAvoidRecipes", []);
+  const [dishFeedback, setDishFeedback] = useStoredJson("mealPlanner.dishFeedback", []);
   const [checkedShoppingItems, setCheckedShoppingItems] = useStoredList("mealPlanner.checkedShoppingItems");
   const [fixedDishKeys, toggleFixedDish, setFixedDishKeys] = useStoredList("mealPlanner.fixedDishKeys");
-  const [favoriteRecipes, toggleFavoriteRecipe] = useStoredList("mealPlanner.favoriteRecipes");
-  const [blacklistedRecipes, toggleBlacklistedRecipe] = useStoredList("mealPlanner.blacklistedRecipes");
+  const [favoriteRecipes, toggleFavoriteRecipe, setFavoriteRecipes] = useStoredList("mealPlanner.favoriteRecipes");
+  const [blacklistedRecipes, toggleBlacklistedRecipe, setBlacklistedRecipes] = useStoredList("mealPlanner.blacklistedRecipes");
   const [messages, setMessages] = useState([
     {
       role: "agent",
@@ -1122,23 +1783,132 @@ function App() {
     },
   ]);
 
+  function clearLocalAccountState() {
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith("mealPlanner.") && key !== "mealPlanner.legacyProfileImported")
+      .forEach((key) => localStorage.removeItem(key));
+    setAccountProfile({});
+    setActiveView("mini");
+    setForm(initialPrefs);
+    setInput("");
+    setLoading(false);
+    setArtifacts({});
+    setRecipes([]);
+    setSelectedNames([]);
+    setSelectedShopping({});
+    setActiveRecipeName("");
+    setPantryItems([]);
+    setPantryForm({ name: "", quantity: 1, unit: "\u4efd", category: "\u5176\u4ed6", expiry_date: "" });
+    setCustomRecipeForm({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2 });
+    setNotice(null);
+    setDetailItem(null);
+    setCookingRecipe(null);
+    setCookingStepIndex(0);
+    setMenuHistory([]);
+    setFavoriteMenus([]);
+    setTasteProfile(initialTasteProfile);
+    setRecentEaten([]);
+    setFeedbackAvoidRecipes([]);
+    setDishFeedback([]);
+    setCheckedShoppingItems([]);
+    setFixedDishKeys([]);
+    setFavoriteRecipes([]);
+    setBlacklistedRecipes([]);
+    setMessages([{
+      role: "agent",
+      content: "\u4f60\u597d\uff0c\u6211\u53ef\u4ee5\u5e2e\u4f60\u89c4\u5212\u83dc\u5355\u3001\u67e5\u770b\u505a\u6cd5\u3001\u751f\u6210\u8d2d\u7269\u6e05\u5355\u3002\u4f60\u53ef\u4ee5\u586b\u8868\u751f\u6210\uff0c\u4e5f\u53ef\u4ee5\u76f4\u63a5\u548c\u6211\u8bf4\u9700\u6c42\u3002",
+    }]);
+  }
+
   useEffect(() => {
-    fetch(`${API_BASE}/api/state`)
+    fetch(`${API_BASE}/api/auth/me`, { credentials: "include" })
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => { setAuthUser(data?.user || null); setAuthLoading(false); })
+      .catch(() => setAuthLoading(false));
+  }, []);
+
+  useEffect(() => {
+    const userId = authUser?.id;
+    if (userId == null) {
+      setProfileLoaded(false);
+      setProfileOwnerId(null);
+      setProfileLoadError("");
+      return undefined;
+    }
+    let active = true;
+    setProfileLoaded(false);
+    setProfileOwnerId(null);
+    setProfileLoadError("");
+
+    fetch(`${API_BASE}/api/profile`, { credentials: "include" })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        return res.json();
+      })
+      .then((data) => {
+        if (!active) return;
+        const profile = data?.profile || {};
+        const legacyImported = localStorage.getItem("mealPlanner.legacyProfileImported") === "1";
+        const accountState = resolveAccountProfile(profile, legacyImported, initialTasteProfile);
+        if (accountState) {
+          setAccountProfile(accountState.account);
+          setTasteProfile(accountState.tasteProfile);
+          setFavoriteRecipes(accountState.favoriteRecipes);
+          setBlacklistedRecipes(accountState.blacklistedRecipes);
+          setRecentEaten(accountState.recentEaten);
+          setFeedbackAvoidRecipes(accountState.feedbackAvoidRecipes);
+          setDishFeedback(accountState.dishFeedback);
+          setMenuHistory(accountState.menuHistory);
+          setFavoriteMenus(accountState.favoriteMenus);
+        }
+        localStorage.setItem("mealPlanner.legacyProfileImported", "1");
+        setProfileOwnerId(userId);
+        setProfileLoaded(true);
+      })
+      .catch(() => {
+        if (active) setProfileLoadError("\u4e2a\u4eba\u8d44\u6599\u52a0\u8f7d\u5931\u8d25\uff0c\u8bf7\u68c0\u67e5\u7f51\u7edc\u540e\u91cd\u8bd5\u3002");
+      });
+    apiFetch(`${API_BASE}/api/menu/history`)
+      .then((res) => res.ok ? res.json() : null)
+      .then((data) => {
+        if (!active || !data?.items?.length) return;
+        setMenuHistory(data.items.map((item) => ({
+          id: `server-${item.id}`,
+          title: item.title,
+          createdAt: new Date(item.created_at).toLocaleString(),
+          artifacts: item.menu,
+        })));
+      })
+      .catch(() => {});
+    fetch(`${API_BASE}/api/state`, { credentials: "include" })
       .then((res) => res.json())
       .then((data) => {
+        if (!active) return;
         setArtifacts(data.artifacts || {});
         setRecipes(data.recipes || []);
         setPantryItems(data.artifacts?.pantry || []);
       })
-      .catch(() => setNotice({ type: "error", message: "\u540e\u7aef\u672a\u8fde\u63a5\uff0c\u8bf7\u5148\u542f\u52a8 FastAPI \u670d\u52a1\u3002" }));
-  }, []);
+      .catch(() => {
+        if (active) setNotice({ type: "error", message: "\u540e\u7aef\u672a\u8fde\u63a5\uff0c\u8bf7\u5148\u542f\u52a8 FastAPI \u670d\u52a1\u3002" });
+      });
+    return () => { active = false; };
+  }, [authUser?.id, profileReloadKey]);
+
+  useEffect(() => {
+    if (!authUser || !profileLoaded || profileOwnerId !== authUser.id) return;
+    apiFetch(`${API_BASE}/api/profile`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ profile: { tasteProfile, favoriteRecipes, blacklistedRecipes, recentEaten, feedbackAvoidRecipes, dishFeedback, menuHistory, favoriteMenus, account: accountProfile } }),
+    }).catch(() => {});
+  }, [authUser, profileLoaded, profileOwnerId, tasteProfile, favoriteRecipes, blacklistedRecipes, recentEaten, feedbackAvoidRecipes, dishFeedback, menuHistory, favoriteMenus, accountProfile]);
 
   useEffect(() => {
     if (!selectedNames.length) {
       setSelectedShopping({});
       return;
     }
-    fetch(`${API_BASE}/api/recipes/shopping`, {
+    apiFetch(`${API_BASE}/api/recipes/shopping`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ names: selectedNames }),
@@ -1155,6 +1925,48 @@ function App() {
     return res.json();
   }
 
+  async function logout() {
+    try {
+      const response = await apiFetch(`${API_BASE}/api/auth/logout`, { method: "POST" });
+      if (!response.ok) throw new Error("\u9000\u51fa\u5931\u8d25\uff0c\u8bf7\u91cd\u8bd5\u3002");
+      clearLocalAccountState();
+      setProfileLoaded(false);
+      setProfileOwnerId(null);
+      setAuthUser(null);
+    } catch (error) {
+      setNotice({ type: "error", message: error.message || "\u9000\u51fa\u5931\u8d25\u3002" });
+    }
+  }
+
+  async function deleteAccount() {
+    if (!window.confirm("\u786e\u5b9a\u6c38\u4e45\u5220\u9664\u8d26\u53f7\u3001\u753b\u50cf\u3001\u5e93\u5b58\u548c\u670d\u52a1\u5668\u4e0a\u7684\u83dc\u5355\u8bb0\u5f55\u5417\uff1f\u6b64\u64cd\u4f5c\u65e0\u6cd5\u64a4\u9500\u3002")) return;
+    try {
+      const response = await apiFetch(`${API_BASE}/api/account`, { method: "DELETE" });
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.detail || "\u5220\u9664\u8d26\u53f7\u5931\u8d25\u3002");
+      }
+      clearLocalAccountState();
+      setProfileLoaded(false);
+      setProfileOwnerId(null);
+      setAuthUser(null);
+    } catch (error) {
+      setNotice({ type: "error", message: error.message || "\u5220\u9664\u8d26\u53f7\u5931\u8d25\u3002" });
+    }
+  }
+
+  if (authLoading) return <main className="auth-shell"><p>正在确认登录状态…</p></main>;
+  if (!authUser) return <AuthPage onAuthenticated={setAuthUser} />;
+  if (!profileLoaded || profileOwnerId !== authUser.id) {
+    return (
+      <main className="auth-shell">
+        <p>{profileLoadError || "正在加载你的个人资料…"}</p>
+        {profileLoadError ? <button className="primary-action" onClick={() => setProfileReloadKey((value) => value + 1)}>重试</button> : null}
+      </main>
+    );
+  }
+  if (profileLoaded && !accountProfile.onboarding_complete) return <ProfileSetup initial={accountProfile} onDone={setAccountProfile} />;
+
   function makeMenuRecord(nextArtifacts, idPrefix = "history") {
     if (!nextArtifacts?.menu?.length) return;
     const prefs = nextArtifacts.prefs || {};
@@ -1168,6 +1980,7 @@ function App() {
         shoppingList: nextArtifacts.shoppingList,
         optimizedShoppingList: nextArtifacts.optimizedShoppingList,
         nutritionReportMarkdown: nextArtifacts.nutritionReportMarkdown,
+        qualityReport: nextArtifacts.qualityReport,
         prefs: nextArtifacts.prefs,
         menu: nextArtifacts.menu,
         pantry: nextArtifacts.pantry,
@@ -1201,22 +2014,140 @@ function App() {
     setNotice({ type: "success", message: "\u5df2\u6536\u85cf\u8fd9\u4efd\u83dc\u5355\u3002" });
   }
 
+  function applyTasteProfileToForm() {
+    setForm((prev) => ({
+      ...prev,
+      people: Number(tasteProfile.household_size) || prev.people,
+      budget: tasteProfile.usual_budget === "" ? prev.budget : Number(tasteProfile.usual_budget) || prev.budget,
+      cuisine: tasteProfile.common_cuisine || prev.cuisine,
+      avoid: tasteProfile.disliked_ingredients || prev.avoid,
+      dish_count: Number(tasteProfile.dish_count) || prev.dish_count,
+      meat_count: Number(tasteProfile.meat_count) || 0,
+      vegetable_count: Number(tasteProfile.vegetable_count) || 0,
+      dinner_style: tasteProfile.weekday_dinner || prev.dinner_style,
+      lunch_style: tasteProfile.preferred_time || prev.lunch_style,
+    }));
+    setNotice({ type: "success", message: `${T.profileSaved}，已应用到菜单表单。` });
+    setActiveView("plan");
+  }
+
+  function markEaten(name) {
+    setRecentEaten((prev) => [name, ...prev.filter((item) => item !== name)].slice(0, 30));
+    setNotice({ type: "success", message: `\u5df2\u8bb0\u5f55\u300c${name}\u300d\uff0c\u4e0b\u6b21\u4f1a\u51cf\u5c11\u91cd\u590d\u63a8\u8350\u3002` });
+  }
+
+  function feedbackAvoid(name) {
+    setFeedbackAvoidRecipes((prev) => [name, ...prev.filter((item) => item !== name)].slice(0, 30));
+    setNotice({ type: "success", message: `\u5df2\u8bb0\u4f4f\u300c${name}\u300d\u592a\u9ebb\u70e6/\u4e0d\u60f3\u5403\uff0c\u4e0b\u6b21\u4f1a\u907f\u5f00\u3002` });
+  }
+
+  function recordDishFeedback(name, type) {
+    setDishFeedback((prev) => [{ name, type, createdAt: new Date().toLocaleString() }, ...prev].slice(0, 80));
+    apiFetch(`${API_BASE}/api/recipes/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipe_name: name, feedback_type: type }),
+    }).catch(() => {});
+    if (type === "like") {
+      if (!favoriteRecipes.includes(name)) toggleFavoriteRecipe(name);
+      setNotice({ type: "success", message: `\u5df2\u8bb0\u5f55\u559c\u6b22\u300c${name}\u300d\uff0c\u540e\u7eed\u4f1a\u66f4\u504f\u5411\u63a8\u8350\u3002` });
+      return;
+    }
+    setFeedbackAvoidRecipes((prev) => [name, ...prev.filter((item) => item !== name)].slice(0, 30));
+    const label = type === "expensive" ? T.tooExpensive : type === "spicy" ? T.tooSpicy : T.tooTrouble;
+    setNotice({ type: "success", message: `\u5df2\u8bb0\u5f55\u300c${name}\u300d${label}\uff0c\u4e0b\u6b21\u4f1a\u5c11\u63a8\u3002` });
+  }
+
+  function startCooking(recipe) {
+    setCookingRecipe(recipe);
+    setCookingStepIndex(0);
+  }
+
+  async function saveCustomRecipe() {
+    const payload = {
+      name: customRecipeForm.name.trim(),
+      ingredients: parseIngredientLines(customRecipeForm.ingredientsText),
+      steps: customRecipeForm.stepsText.split(/\n+/).map((step) => step.trim()).filter(Boolean),
+      cook_time_minutes: Number(customRecipeForm.cook_time_minutes) || 25,
+      difficulty: Number(customRecipeForm.difficulty) || 2,
+      score: 4.3,
+      tags: ["custom"],
+    };
+    if (!payload.name || !Object.keys(payload.ingredients).length) {
+      setNotice({ type: "error", message: "\u8bf7\u81f3\u5c11\u586b\u5199\u83dc\u540d\u548c\u98df\u6750\u3002" });
+      return;
+    }
+    try {
+      const res = await apiFetch(`${API_BASE}/api/recipes/custom`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await readJsonResponse(res);
+      if (!data.ok) {
+        throw new Error(data.message || "\u4fdd\u5b58\u5931\u8d25");
+      }
+      setRecipes(data.recipes || recipes);
+      setActiveRecipeName(payload.name);
+      setCustomRecipeForm({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2 });
+      setNotice({ type: "success", message: "\u81ea\u5b9a\u4e49\u83dc\u8c31\u5df2\u52a0\u5165\u83dc\u54c1\u5e93\u3002" });
+    } catch (error) {
+      setNotice({ type: "error", message: `\u4fdd\u5b58\u83dc\u8c31\u5931\u8d25\uff1a${error.message}` });
+    }
+  }
+
+  async function consumeMeal(meal) {
+    const ingredients = mealIngredients(meal);
+    const dishNames = Object.values(meal?.parts || {}).filter(Boolean).map((dish) => dish.name);
+    dishNames.forEach(markEaten);
+    if (!ingredients.length) {
+      setNotice({ type: "error", message: "\u8fd9\u9910\u6ca1\u6709\u53ef\u6263\u51cf\u7684\u98df\u6750\u3002" });
+      return;
+    }
+    try {
+      const res = await apiFetch(`${API_BASE}/api/pantry/consume`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ingredients }),
+      });
+      const data = await readJsonResponse(res);
+      setPantryItems(data.items || []);
+      setArtifacts(data.artifacts || artifacts);
+      const consumed = data.consumed || [];
+      setNotice({
+        type: "success",
+        message: consumed.length ? `${T.consumeDone}\uff1a${consumed.join("\u3001")}` : "\u5df2\u8bb0\u5f55\u8fd9\u9910\uff0c\u5e93\u5b58\u4e2d\u6ca1\u6709\u627e\u5230\u5339\u914d\u98df\u6750\u3002",
+      });
+    } catch (error) {
+      setNotice({ type: "error", message: `\u6263\u51cf\u5e93\u5b58\u5931\u8d25\uff1a${error.message}` });
+    }
+  }
+
   async function onGenerate() {
     setLoading(true);
+    const profileAvoid = splitChineseList(tasteProfile.disliked_ingredients);
+    const formAvoid = splitChineseList(form.avoid);
     const payload = {
       ...form,
-      people: Number(form.people) || 2,
+      people: Number(form.people || tasteProfile.household_size) || 2,
       days: Number(form.days) || 1,
-      budget: form.budget === "" ? null : Number(form.budget),
-      dish_count: form.dish_count === "" ? null : Number(form.dish_count),
-      meat_count: form.meat_count === "" ? null : Number(form.meat_count),
-      vegetable_count: form.vegetable_count === "" ? null : Number(form.vegetable_count),
-      avoid: form.avoid.split(/[\uFF0C,\s]+/).map((item) => item.trim()).filter(Boolean),
+      budget: form.budget === "" ? Number(tasteProfile.usual_budget) || null : Number(form.budget),
+      cuisine: form.cuisine || tasteProfile.common_cuisine || T.home,
+      dish_count: form.dish_count === "" ? Number(tasteProfile.dish_count) || null : Number(form.dish_count),
+      meat_count: form.meat_count === "" ? Number(tasteProfile.meat_count) || null : Number(form.meat_count),
+      vegetable_count: form.vegetable_count === "" ? Number(tasteProfile.vegetable_count) || null : Number(form.vegetable_count),
+      dinner_style: form.dinner_style || tasteProfile.weekday_dinner,
+      lunch_style: form.lunch_style || tasteProfile.preferred_time,
+      avoid: [...new Set([...formAvoid, ...profileAvoid])],
       blacklist: blacklistedRecipes,
       favorites: favoriteRecipes,
+      recent_recipes: recentEaten,
+      feedback_avoid_recipes: feedbackAvoidRecipes,
+      clear_inventory_mode: !!form.clear_inventory_mode,
+      today_status: form.today_status || initialPrefs.today_status,
     };
     try {
-      const res = await fetch(`${API_BASE}/api/generate`, {
+      const res = await apiFetch(`${API_BASE}/api/generate`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -1240,7 +2171,7 @@ function App() {
   async function onReplace(day, mealType, partType, constraint = null) {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/menu/replace`, {
+      const res = await apiFetch(`${API_BASE}/api/menu/replace`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ day, meal_type: mealType, part_type: partType, constraint }),
@@ -1260,7 +2191,7 @@ function App() {
   async function onRemove(day, mealType, partType) {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/menu/remove`, {
+      const res = await apiFetch(`${API_BASE}/api/menu/remove`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ day, meal_type: mealType, part_type: partType }),
@@ -1280,7 +2211,7 @@ function App() {
   async function onRerollMeal(day, mealType) {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/menu/reroll-meal`, {
+      const res = await apiFetch(`${API_BASE}/api/menu/reroll-meal`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ day, meal_type: mealType, fixed_keys: fixedDishKeys }),
@@ -1300,7 +2231,7 @@ function App() {
   async function onRerollDay(day) {
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/menu/reroll-day`, {
+      const res = await apiFetch(`${API_BASE}/api/menu/reroll-day`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ day, fixed_keys: fixedDishKeys }),
@@ -1321,7 +2252,7 @@ function App() {
     const name = pantryForm.name.trim();
     if (!name) return;
     try {
-      const res = await fetch(`${API_BASE}/api/pantry`, {
+      const res = await apiFetch(`${API_BASE}/api/pantry`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -1342,7 +2273,7 @@ function App() {
 
   async function onDeletePantry(name) {
     try {
-      const res = await fetch(`${API_BASE}/api/pantry/delete`, {
+      const res = await apiFetch(`${API_BASE}/api/pantry/delete`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
@@ -1368,7 +2299,7 @@ function App() {
     setMessages((prev) => [...prev, { role: "user", content: message }]);
     setLoading(true);
     try {
-      const res = await fetch(`${API_BASE}/api/chat`, {
+      const res = await apiFetch(`${API_BASE}/api/chat`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ message }),
@@ -1392,10 +2323,19 @@ function App() {
     <main className="app-shell">
       <header className="topbar">
         <div>
-          <p className="eyebrow">Local Meal Intelligence</p>
+          <p className="eyebrow">本地智能菜单助手</p>
           <h1>{T.appTitle}</h1>
         </div>
         <div className="top-actions">
+          <span className="account-avatar">{accountProfile.avatar || "🍳"}</span>
+          <span className="signed-in-user">{accountProfile.display_name || authUser.email}</span>
+          <button className="home-action" title="修改密码并使其他设备退出" onClick={async () => { const current_password = window.prompt("请输入当前密码"); if (!current_password) return; const new_password = window.prompt("请输入至少10位的新密码"); if (!new_password) return; const response = await apiFetch(`${API_BASE}/api/auth/change-password`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ current_password, new_password }) }); const data = await response.json(); setNotice({ type: response.ok ? "success" : "error", message: response.ok ? "密码已修改，其他设备已退出登录。" : (data.detail || "修改密码失败") }); }}>修改密码</button>
+          <button className="home-action" title="导出我的数据" onClick={async () => { const res = await apiFetch(`${API_BASE}/api/account/export`); const data = await res.json(); downloadText("我的菜单助手数据.json", JSON.stringify(data, null, 2), "application/json;charset=utf-8"); }}>导出数据</button>
+          <button className="home-action" title="永久删除账号和相关数据" onClick={deleteAccount}>删除账号</button>
+          <button className="home-action" onClick={logout}>退出</button>
+          {activeView !== "mini" ? (
+            <button className="home-action" onClick={() => setActiveView("mini")}><Home size={16} /> {T.backHome}</button>
+          ) : null}
           <IconBadge icon={Sparkles}>React + Vite</IconBadge>
           <IconBadge icon={ChefHat}>FastAPI</IconBadge>
         </div>
@@ -1406,8 +2346,10 @@ function App() {
       <nav className="view-tabs">
         <button className={activeView === "mini" ? "active" : ""} onClick={() => setActiveView("mini")}><Sparkles size={17} /> {T.mini}</button>
         <button className={activeView === "plan" ? "active" : ""} onClick={() => setActiveView("plan")}><ListChecks size={17} /> {T.plan}</button>
+        <button className={activeView === "calendar" ? "active" : ""} onClick={() => setActiveView("calendar")}><CalendarDays size={17} /> {T.calendar}</button>
         <button className={activeView === "recipes" ? "active" : ""} onClick={() => setActiveView("recipes")}><BookOpen size={17} /> {T.recipes}</button>
         <button className={activeView === "pantry" ? "active" : ""} onClick={() => setActiveView("pantry")}><PackagePlus size={17} /> {T.pantry}</button>
+        <button className={activeView === "profile" ? "active" : ""} onClick={() => setActiveView("profile")}><User size={17} /> {T.profile}</button>
         <button className={activeView === "chat" ? "active" : ""} onClick={() => setActiveView("chat")}><MessageCircle size={17} /> {T.assistant}</button>
       </nav>
 
@@ -1446,6 +2388,9 @@ function App() {
               onRemove={onRemove}
               onRerollMeal={onRerollMeal}
               onRerollDay={onRerollDay}
+              onMarkEaten={markEaten}
+              onFeedbackAvoid={feedbackAvoid}
+              onConsumeMeal={consumeMeal}
               fixedDishKeys={fixedDishKeys}
               onToggleFixed={toggleFixedDish}
             />
@@ -1455,12 +2400,22 @@ function App() {
               setCheckedItems={setCheckedShoppingItems}
               menuHistory={menuHistory}
               favoriteMenus={favoriteMenus}
+              recentEaten={recentEaten}
               onRestoreHistory={restoreMenuHistory}
               onInspectHistory={setDetailItem}
               onFavoriteMenu={favoriteCurrentMenu}
             />
           </div>
         </div>
+      )}
+
+      {activeView === "calendar" && (
+        <CalendarView
+          menu={artifacts.menu}
+          onInspect={inspectRecipe}
+          onGenerate={onGenerate}
+          loading={loading}
+        />
       )}
 
       {activeView === "recipes" && (
@@ -1478,6 +2433,11 @@ function App() {
           onToggleBlacklist={toggleBlacklistedRecipe}
           checkedItems={checkedShoppingItems}
           setCheckedItems={setCheckedShoppingItems}
+          onStartCooking={startCooking}
+          customRecipeForm={customRecipeForm}
+          setCustomRecipeForm={setCustomRecipeForm}
+          onSaveCustomRecipe={saveCustomRecipe}
+          onDishFeedback={recordDishFeedback}
         />
       )}
 
@@ -1491,11 +2451,46 @@ function App() {
         />
       )}
 
+      {activeView === "profile" && (
+        <>
+        <ProfilePage
+          form={form}
+          tasteProfile={tasteProfile}
+          setTasteProfile={setTasteProfile}
+          onApplyProfile={applyTasteProfileToForm}
+          pantryItems={pantryItems}
+          recentEaten={recentEaten}
+          setRecentEaten={setRecentEaten}
+          feedbackAvoidRecipes={feedbackAvoidRecipes}
+          setFeedbackAvoidRecipes={setFeedbackAvoidRecipes}
+          favoriteRecipes={favoriteRecipes}
+          setFavoriteRecipes={setFavoriteRecipes}
+          blacklistedRecipes={blacklistedRecipes}
+          setBlacklistedRecipes={setBlacklistedRecipes}
+          favoriteMenus={favoriteMenus}
+          setFavoriteMenus={setFavoriteMenus}
+          dishFeedback={dishFeedback}
+          setDishFeedback={setDishFeedback}
+        />
+        <ModelSettings />
+        </>
+      )}
+
       {activeView === "chat" && (
         <ChatPanel messages={messages} input={input} setInput={setInput} onSend={onSend} loading={loading} />
       )}
 
       <MenuDetailModal item={detailItem} onClose={() => setDetailItem(null)} onRestore={restoreMenuHistory} />
+      <CookingModeModal
+        recipe={cookingRecipe}
+        stepIndex={cookingStepIndex}
+        setStepIndex={setCookingStepIndex}
+        onClose={() => setCookingRecipe(null)}
+        onFinish={() => {
+          if (cookingRecipe?.name) markEaten(cookingRecipe.name);
+          setCookingRecipe(null);
+        }}
+      />
     </main>
   );
 }

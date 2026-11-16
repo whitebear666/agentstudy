@@ -13,7 +13,6 @@
 from __future__ import annotations
 
 import json
-import random
 from datetime import datetime, timedelta
 from typing import Dict, Optional, List, Tuple, Callable
 from dataclasses import dataclass, asdict
@@ -51,7 +50,7 @@ class PriceFetcher:
         "金针菇": (8.0, "斤"), "木耳": (8.0, "斤"), "玉米": (4.0, "根"),
 
         # 肉蛋类
-        "猪肉": (28.0, "斤"), "牛肉": (55.0, "斤"), "羊肉": (60.0, "斤"), "鸡肉": (18.0, "斤"),
+        "猪肉": (28.0, "斤"), "瘦肉": (26.0, "斤"), "牛肉": (55.0, "斤"), "羊肉": (60.0, "斤"), "鸡肉": (18.0, "斤"),
         "鸡胸": (22.0, "斤"), "鸭肉": (16.0, "斤"), "排骨": (35.0, "斤"), "五花肉": (30.0, "斤"),
         "鸡蛋": (1.0, "个"), "鸭蛋": (1.5, "个"),
 
@@ -114,15 +113,16 @@ class PriceFetcher:
         name = name.strip()
 
         # 1. 检查缓存
-        if not force_refresh and name in self.cache:
+        if (
+            not force_refresh
+            and name in self.cache
+            and self.cache[name].get("source") != "mock"
+        ):
             data = self.cache[name]
             return PriceInfo(**data)
 
         # 2. 获取模拟价格
         price, unit = self._get_mock_price(name)
-
-        # 添加小幅随机波动，更真实
-        price = round(price * random.uniform(0.95, 1.05), 1)
 
         price_info = PriceInfo(
             price=price,

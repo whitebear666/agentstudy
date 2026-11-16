@@ -66,6 +66,7 @@ METHOD_DIFFICULTY_DEFAULTS = {
 class CookingTimelineItem:
     offset_minutes: int
     title: str
+    detail: str = ""
 
 
 def _cn_number_to_float(text: str) -> Optional[float]:
@@ -240,23 +241,28 @@ def build_mealset_timeline(mealset: MealSet) -> List[CookingTimelineItem]:
 
     total = mealset_total_time(mealset)
     longest = meals[0]
-    items = [CookingTimelineItem(0, f"先启动耗时最长的菜：{longest.name}")]
+    items: List[CookingTimelineItem] = []
+    prep_verbs = ("洗", "切", "剁", "切块", "切片", "切丝", "去皮", "打散", "腌", "浸泡", "淘洗", "备好")
 
-    if len(meals) >= 2:
-        if _is_waiting_friendly(longest):
-            items.append(CookingTimelineItem(5, f"利用等待时间洗切备菜：{meals[1].name}"))
-        else:
-            items.append(CookingTimelineItem(max(5, _active_minutes(longest) // 2), f"主菜进入稳定阶段后准备：{meals[1].name}"))
+    # Recipe steps are used as the source of actions; coarse durations are estimated
+    # because the open recipe collection rarely stores per-step timing.
+    for meal_index, meal in enumerate(meals):
+        valid_steps = [step.strip() for step in meal.steps if step.strip()]
+        prep = [step for step in valid_steps if any(verb in step for verb in prep_verbs)]
+        cook = [step for step in valid_steps if step not in prep]
+        prep_offset = 0 if meal is longest else (5 if _is_waiting_friendly(longest) else min(8, meal_index * 3))
+        prep_title = "备菜：" if meal is longest or not _is_waiting_friendly(longest) else "等待时间备菜："
+        for index, step in enumerate(prep[:3]):
+            items.append(CookingTimelineItem(prep_offset + index * 2, f"{prep_title}{meal.name}", step))
 
-    if len(meals) >= 3:
-        third_start = max(10, min(total - 15, total // 2))
-        items.append(CookingTimelineItem(third_start, f"并行处理快手菜/汤/主食：{meals[2].name}"))
+        start = 4 if _is_waiting_friendly(meal) else max(8, total - (meal.meta.cook_time_minutes or 25))
+        if meal is longest:
+            start = max(0, start)
+        for index, step in enumerate(cook[:4]):
+            offset = min(max(0, total - 2), start + index * max(2, _active_minutes(meal) // max(2, len(cook[:4]))))
+            items.append(CookingTimelineItem(offset, f"烹饪：{meal.name}", step))
 
-    if len(meals) >= 4:
-        fourth_start = max(15, min(total - 10, total * 2 // 3))
-        items.append(CookingTimelineItem(fourth_start, f"最后补齐低风险步骤：{meals[3].name}"))
-
-    items.append(CookingTimelineItem(max(0, total - 5), "统一调味、装盘、确认主食和汤品温度"))
+    items.append(CookingTimelineItem(max(0, total - 3), "收尾：所有菜品", "检查熟度，统一调味并装盘；确认主食和汤品已完成。"))
     return sorted(items, key=lambda item: item.offset_minutes)
 
 

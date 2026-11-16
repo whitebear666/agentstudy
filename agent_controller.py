@@ -79,8 +79,10 @@ def _missing_questions(state: ConversationState) -> List[str]:
 
 class AgentController:
     def __init__(self):
+        self.output_dir = "output"
         self.state = ConversationState()
         self.agent = GroceryMealAgent()
+        self.agent.output_dir = self.output_dir
         self.write_json = WriteJsonTool()
         self.replace_skill = MealReplaceSkill()
         self.pantry = PantryAwareSkill()
@@ -209,59 +211,33 @@ class AgentController:
                     merged[key] = value
         return merged
 
-    def generate(self, tk_root=None) -> str:
+    def generate(self, tk_root=None, pantry_data=None) -> str:
         qs = _missing_questions(self.state)
         if qs:
             return "在生成前，我还需要确认一下：\n- " + "\n- ".join(qs)
 
         prefs = self.state.prefs
         prefs_dict = _prefs_to_dict(prefs)
-        self.write_json.run("output/prefs.json", prefs_dict)
+        self.write_json.run(f"{self.output_dir}/prefs.json", prefs_dict)
 
         # 生成菜单
-        plans, shopping = self.agent.run(prefs, save_output=True)
+        plans, shopping = self.agent.run(
+            prefs,
+            save_output=True,
+            pantry_data=pantry_data,
+            shopping_optimizer=self.shopping_optimizer,
+            budget_enforcer=self.budget_enforcer,
+        )
 
         # 存储当前菜单数据
         self.current_day_plans = plans
         self.current_shopping = shopping
         self.current_prefs = copy.deepcopy(prefs)
 
-        # ===== 购物清单生成 =====
-        try:
-            # 生成优化后的购物清单
-            optimized_shopping = self.shopping_optimizer.optimize(shopping, prefs.budget)
-
-            # 预算检查
-            if prefs.budget and prefs.budget > 0:
-                price_dict = {}
-                for category in ["蔬菜", "肉蛋奶", "主食", "调料", "水果", "其他"]:
-                    if category in optimized_shopping:
-                        for item in optimized_shopping[category]:
-                            price_dict[item["name"]] = item["estimated_price"]
-
-                total_price = sum(price_dict.values())
-                is_over, over_amount, suggestions = self.budget_enforcer.check_budget(
-                    price_dict, prefs.budget
-                )
-
-                budget_report = self.budget_enforcer.render_budget_report(
-                    total_price, prefs.budget, suggestions, is_over
-                )
-                optimized_shopping["预算报告"] = budget_report
-
-            # 保存购物清单
-            self.write_json.run("output/shopping_list_optimized.json", optimized_shopping)
-            shopping_md = self.shopping_optimizer.to_markdown(optimized_shopping)
-            self.agent.write_text.run("output/shopping_list.md", shopping_md)
-
-        except Exception as e:
-            print(f"生成购物清单失败: {e}")
-            self.write_json.run("output/shopping_list.json", shopping)
-
         # 营养分析
         try:
             nutrition_md = self.nutrition_calculator.render_nutrition_markdown(plans, prefs.health_goal)
-            self.agent.write_text.run("output/nutrition_report.md", nutrition_md)
+            self.agent.write_text.run(f"{self.output_dir}/nutrition_report.md", nutrition_md)
         except Exception as e:
             print(f"生成营养报告失败: {e}")
 
@@ -375,8 +351,8 @@ class AgentController:
         # 10. 重新生成输出文件
         if self.current_prefs:
             md = self.agent.render_markdown(self.current_prefs, self.current_day_plans)
-            self.agent.write_text.run("output/meal_plan.md", md)
-            self.agent.write_json.run("output/shopping_list.json", self.current_shopping)
+            self.agent.write_text.run(f"{self.output_dir}/meal_plan.md", md)
+            self.agent.write_json.run(f"{self.output_dir}/shopping_list.json", self.current_shopping)
 
         # 11. 生成替换成功的反馈
         part_names = {
@@ -430,9 +406,9 @@ class AgentController:
         # 重新生成优化后的购物清单
         if self.current_prefs:
             optimized_shopping = self.shopping_optimizer.optimize(need, self.current_prefs.budget)
-            self.write_json.run("output/shopping_list_optimized.json", optimized_shopping)
+            self.write_json.run(f"{self.output_dir}/shopping_list_optimized.json", optimized_shopping)
             shopping_md = self.shopping_optimizer.to_markdown(optimized_shopping)
-            self.agent.write_text.run("output/shopping_list.md", shopping_md)
+            self.agent.write_text.run(f"{self.output_dir}/shopping_list.md", shopping_md)
 
     def handle_user_message(self, text: str) -> str:
         text = (text or "").strip()
