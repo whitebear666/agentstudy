@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      MEAL_AGENT_DB: ${{ runner.temp }}/meal-agent-ci.db
+      MEAL_AGENT_DB: /tmp/meal-agent-ci.db
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
