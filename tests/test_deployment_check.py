@@ -47,6 +47,21 @@ def test_production_check_rejects_world_readable_database(tmp_path, monkeypatch)
         deployment_check.check(True, "http://127.0.0.1:8000", db)
 
 
+@pytest.mark.parametrize("suffix", ["-wal", "-shm"])
+def test_production_check_rejects_world_readable_sqlite_sidecars(tmp_path, monkeypatch, suffix):
+    if os.name == "nt":
+        pytest.skip("POSIX 文件权限只在 Linux 上检查")
+    db = _fixture(tmp_path, monkeypatch)
+    sidecar = Path(f"{db}{suffix}")
+    sidecar.write_bytes(b"not opened because permissions are checked first")
+    sidecar.chmod(0o644)
+    monkeypatch.setenv("COOKIE_SECURE", "1")
+    monkeypatch.setenv("MEAL_AGENT_ALLOWED_ORIGINS", "https://meals.example.test")
+
+    with pytest.raises(RuntimeError, match="WAL/SHM 文件权限"):
+        deployment_check.check(True, "http://127.0.0.1:8000", db)
+
+
 @pytest.mark.parametrize("origin", [
     "https://",
     "https://*",

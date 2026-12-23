@@ -33,18 +33,29 @@ def resolve_database_path(configured: Optional[str | Path] = None) -> Path:
 DB_PATH = resolve_database_path()
 
 
+def _restrict_database_file_permissions() -> None:
+    if os.name == "nt":
+        return
+    paths = (DB_PATH, Path(f"{DB_PATH}-wal"), Path(f"{DB_PATH}-shm"))
+    for path in paths:
+        try:
+            path.chmod(0o600)
+        except FileNotFoundError:
+            pass
+
+
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH, timeout=10)
-    if os.name != "nt":
-        try:
-            DB_PATH.chmod(0o600)
-        except OSError:
-            connection.close()
-            raise
-    connection.row_factory = sqlite3.Row
-    connection.execute("PRAGMA foreign_keys = ON")
-    connection.execute("PRAGMA journal_mode = WAL")
+    try:
+        _restrict_database_file_permissions()
+        connection.row_factory = sqlite3.Row
+        connection.execute("PRAGMA foreign_keys = ON")
+        connection.execute("PRAGMA journal_mode = WAL")
+        _restrict_database_file_permissions()
+    except Exception:
+        connection.close()
+        raise
     return connection
 
 

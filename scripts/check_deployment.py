@@ -47,8 +47,10 @@ def check(production: bool, api_base: str, db_path: Path) -> None:
             raise RuntimeError("生产环境必须设置 COOKIE_SECURE=1")
         if not origins or any(not _is_https_origin(item) for item in origins):
             raise RuntimeError("生产来源白名单必须是 HTTPS 地址")
-        if os.name != "nt" and stat.S_IMODE(db_path.stat().st_mode) & 0o077:
-            raise RuntimeError("生产 SQLite 文件权限必须限制为仅所有者可访问（建议 0600）")
+        if os.name != "nt":
+            for path in (db_path, Path(f"{db_path}-wal"), Path(f"{db_path}-shm")):
+                if path.exists() and stat.S_IMODE(path.stat().st_mode) & 0o077:
+                    raise RuntimeError("生产 SQLite 数据库及 WAL/SHM 文件权限必须限制为仅所有者可访问（建议 0600）")
         print("通过：生产 Cookie 与 HTTPS 来源配置")
 
     connection = sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True, timeout=5)

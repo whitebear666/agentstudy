@@ -39,6 +39,13 @@ def test_database_file_permissions_are_owner_only_on_posix(tmp_path, monkeypatch
     monkeypatch.setattr(database, "DB_PATH", path)
 
     database.initialize_database()
+    connection = database._connect()
+    try:
+        connection.execute("CREATE TABLE privacy_probe (value TEXT)")
+        files = [path, Path(f"{path}-wal"), Path(f"{path}-shm")]
+        assert all(not item.exists() or stat.S_IMODE(item.stat().st_mode) == 0o600 for item in files)
+    finally:
+        connection.close()
 
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
