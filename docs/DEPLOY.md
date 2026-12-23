@@ -177,11 +177,15 @@ sudo systemctl status meal-agent
 
 Nginx 示例配置见 `deploy/nginx.conf.example`。将域名、证书和项目路径替换为实际值；模板托管 `/opt/meal-agent/frontend/dist`，并把 `/api/` 反向代理到 `http://127.0.0.1:8000/api/`。TLS 终止在 Nginx，外网不要开放 8000 端口。前端与 API 使用不同子域名时，来源白名单需填写前端的 HTTPS 域名。
 
-SQLite 在线备份不要直接复制正在使用中的数据库主文件；使用 SQLite 的备份命令：
+SQLite 在线备份不要直接复制正在使用中的数据库主文件。使用项目脚本调用 SQLite 在线备份 API，备份副本通过完整性检查后才会发布；目标已存在时会拒绝覆盖：
 
 ```bash
-sudo -u mealagent sqlite3 /var/lib/meal-agent/meal_agent.db ".backup '/var/backups/meal-agent-$(date +%F).db'"
+sudo -u mealagent /opt/meal-agent/.venv/bin/python /opt/meal-agent/scripts/backup_database.py \
+  --db /var/lib/meal-agent/meal_agent.db \
+  /var/backups/meal-agent-$(date +%F).db
 ```
+
+也可在 Windows 开发环境运行 `.venv\Scripts\python.exe scripts\backup_database.py backup.db`；相对目标路径按项目根目录解析。
 
 同时备份 `data/` 中的菜谱/用户自定义菜谱及 `output/` 中需要保留的生成文件。部署更新时，以 `mealagent` 用户更新代码、依赖和前端构建产物，确保新生成的 `data/`、`output/` 文件仍归服务用户所有。更新前先备份数据库，重启服务后检查 `/api/health`。
 
