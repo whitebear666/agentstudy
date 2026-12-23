@@ -4,7 +4,7 @@
 
 ## 1. 审核阶段一评测用例
 
-打开 `eval/cases/core.yaml`，共 41 条。重点确认每条 `must` 是否是可客观判断的约束、食谱/库存场景是否符合实际，以及边界用例是否合理。审核前不实现/运行 `make eval`，不生成 baseline。
+可阅读 [`docs/eval_case_review.md`](eval_case_review.md)，其中按条展示 41 个用例的输入、fixture、库存和硬约束；也可查看源文件 `eval/cases/core.yaml`。重点确认每条约束是否可客观判断、场景是否符合实际，以及边界用例是否合理。审核材料由 `.venv\Scripts\python.exe scripts\render_eval_case_review.py` 生成；若清单已有人工修改，脚本会拒绝覆盖，只有明确添加 `--force` 才会丢弃审核意见。审核前不实现/运行 `make eval`，不生成 baseline。
 
 审核通过后再实现评测器。输出应区分不可评估数据，记录真实运行时间/token；基线先原样保存，再比较后续改动，不能手填或修饰数字。
 

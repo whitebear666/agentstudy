@@ -59,6 +59,8 @@ npm run build
 
 在已安装 GNU Make 的环境中，运行 `make stats` 查看近30天匿名聚合的菜品推荐采纳率；也可直接运行 `python scripts/stats.py`。
 
+阶段一评测用例的逐条审核清单见 [docs/eval_case_review.md](docs/eval_case_review.md)。根据 `eval/cases/core.yaml` 重新生成时，若清单已有人工改动会拒绝覆盖；需要明确丢弃审核意见时才使用 `--force`。
+
 菜谱标签人工复核表可用固定种子重新导出（人工填写列会留空）：
 
 ```powershell
