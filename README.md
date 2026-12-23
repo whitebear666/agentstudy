@@ -78,6 +78,7 @@ npm run build
 ```
 
 Linux / Nginx 部署见 [docs/DEPLOY.md](docs/DEPLOY.md)，项目结构和学习路线见 [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md)。
+剩余人工审核和真实环境验收步骤见 [docs/ACCEPTANCE_CHECKLIST.md](docs/ACCEPTANCE_CHECKLIST.md)。
 
 ## MCP 本机接入
 
