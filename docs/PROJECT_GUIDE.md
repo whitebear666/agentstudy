@@ -66,7 +66,7 @@ E:\hundsun\agentstudy
 ├── scripts/
 │   ├── import_howtocook.py    # 从 HowToCook 开源菜谱导入 recipes.json
 │   ├── tag_recipes.py         # 给菜谱清洗并打标签，生成 recipes_tagged.json
-│   └── check_qwen_key.py      # 检查 Qwen key 是否能被读取
+│   └── check_qwen_key.py      # 检查默认模型接口配置与初始化状态
 │
 ├── data/
 │   ├── recipes.json           # 原始菜谱数据

@@ -65,8 +65,11 @@ $allowedOrigins = @($env:MEAL_AGENT_ALLOWED_ORIGINS -split "," | ForEach-Object 
 $allowedOrigins += "http://127.0.0.1:$WebPort", "http://localhost:$WebPort"
 $env:MEAL_AGENT_ALLOWED_ORIGINS = ($allowedOrigins | Select-Object -Unique) -join ","
 
-Write-Host "Checking Qwen key..."
-Start-Process -FilePath $Python -ArgumentList @("scripts\check_qwen_key.py") -WorkingDirectory $Root -Wait -NoNewWindow
+Write-Host "检查默认模型接口配置..."
+& $Python (Join-Path $Root "scripts\check_qwen_key.py")
+if ($LASTEXITCODE -ne 0) {
+    Write-Warning "没有可初始化的默认模型接口；继续启动，本地规则功能仍可使用。"
+}
 
 Stop-PortProcess -Port $ApiPort -Kind Api
 Stop-PortProcess -Port $WebPort -Kind Web
