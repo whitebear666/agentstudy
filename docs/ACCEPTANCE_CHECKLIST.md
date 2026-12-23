@@ -6,6 +6,8 @@
 
 可阅读 [`docs/eval_case_review.md`](eval_case_review.md)，其中按条展示 41 个用例的输入、fixture、库存和硬约束；也可查看源文件 `eval/cases/core.yaml`。重点确认每条约束是否可客观判断、场景是否符合实际，以及边界用例是否合理。审核材料由 `.venv\Scripts\python.exe scripts\render_eval_case_review.py` 生成；若清单已有人工修改，脚本会拒绝覆盖，只有明确添加 `--force` 才会丢弃审核意见。审核前不实现/运行 `make eval`，不生成 baseline。
 
+人工填写后先用 `.venv\Scripts\python.exe scripts\check_eval_case_review.py` 核对审核状态和用例 ID；该命令只读且不会生成评测结果。审核人确认全部通过后，再运行 `.venv\Scripts\python.exe scripts\check_eval_case_review.py --require-approved`，作为进入评测器实现阶段的门槛。
+
 审核通过后再实现评测器。输出应区分不可评估数据，记录真实运行时间/token；基线先原样保存，再比较后续改动，不能手填或修饰数字。
 
 ## 2. 复核标签抽样
