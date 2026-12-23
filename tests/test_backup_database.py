@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import os
 import sqlite3
+import stat
 
 import pytest
 
@@ -22,6 +24,8 @@ def test_online_backup_includes_committed_wal_data_and_passes_integrity(tmp_path
         assert db.execute("SELECT value FROM records").fetchone()[0] == "committed in wal"
         assert db.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
     assert not destination.with_name(destination.name + ".partial").exists()
+    if os.name != "nt":
+        assert stat.S_IMODE(destination.stat().st_mode) == 0o600
 
 
 def test_backup_refuses_source_or_existing_target(tmp_path):
@@ -57,3 +61,17 @@ def test_backup_does_not_overwrite_target_created_during_copy(tmp_path, monkeypa
 
     assert target.read_text(encoding="utf-8") == "created by another process"
     assert not target.with_name(target.name + ".partial").exists()
+
+
+def test_backup_preserves_preexisting_partial_file(tmp_path):
+    source = tmp_path / "source.db"
+    target = tmp_path / "snapshot.db"
+    partial = target.with_name(target.name + ".partial")
+    with sqlite3.connect(source):
+        pass
+    partial.write_text("keep this file", encoding="utf-8")
+
+    with pytest.raises(FileExistsError):
+        backup_database(source, target)
+
+    assert partial.read_text(encoding="utf-8") == "keep this file"

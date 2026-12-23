@@ -23,8 +23,9 @@ def backup_database(source: Path, destination: Path) -> Path:
 
     destination.parent.mkdir(parents=True, exist_ok=True)
     partial = destination.with_name(destination.name + ".partial")
-    if partial.exists():
-        raise FileExistsError(f"临时备份文件已存在：{partial}")
+    flags = os.O_CREAT | os.O_EXCL | os.O_WRONLY | getattr(os, "O_BINARY", 0)
+    descriptor = os.open(partial, flags, 0o600)
+    os.close(descriptor)
 
     source_uri = source.as_uri() + "?mode=ro"
     try:
