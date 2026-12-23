@@ -87,13 +87,29 @@ def score_rows(rows: list[dict[str, str]]) -> dict[str, Any]:
         "mean_absolute_error": round(sum(times) / len(times), 2) if times else None,
         "within_10_minutes": round(sum(error <= 10 for error in times) / len(times), 4) if times else None,
     }
+    reviewed_fields = sum(item["reviewed"] for item in metrics.values())
+    invalid_fields = sum(item["invalid"] for item in metrics.values())
+    expected_fields = len(rows) * len(metrics)
+    if invalid_fields:
+        status = "需修正"
+    elif reviewed_fields == 0:
+        status = "待人工审核"
+    elif reviewed_fields < expected_fields:
+        status = "部分人工审核"
+    else:
+        status = "所有评分字段已填写"
+
     return {
         "rows": len(rows),
+        "reviewed_fields": reviewed_fields,
+        "expected_fields": expected_fields,
+        "unreviewed_fields": expected_fields - reviewed_fields,
+        "invalid_fields": invalid_fields,
         "reviewed_rows": sum(any((row.get(column) or "").strip() for column in (
             "人工辣度0-3", "人工餐次", "人工荤素", "人工菜品角色", "人工难度", "人工时间(分钟)",
         )) for row in rows),
         "metrics": metrics,
-        "status": "待人工审核" if not any(item["reviewed"] for item in metrics.values()) else "已评分",
+        "status": status,
     }
 
 
