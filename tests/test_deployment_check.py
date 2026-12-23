@@ -97,3 +97,20 @@ class _FakeResponse:
 
     def __exit__(self, *_args):
         return False
+
+
+def test_deployment_check_opens_database_with_uri_special_characters(tmp_path, monkeypatch):
+    root = tmp_path / "project #1"
+    db = root / "instance" / "meal#agent%.db"
+    db.parent.mkdir(parents=True)
+    sqlite3.connect(db).close()
+    (root / "frontend" / "dist").mkdir(parents=True)
+    (root / "frontend" / "dist" / "index.html").write_text("ok", encoding="utf-8")
+    monkeypatch.setattr(deployment_check, "ROOT", root)
+
+    def fake_urlopen(request, timeout=5):
+        url = request if isinstance(request, str) else request.full_url
+        return _FakeResponse(200 if url.endswith("/api/health") else 401)
+
+    monkeypatch.setattr(deployment_check, "urlopen", fake_urlopen)
+    deployment_check.check(False, "http://127.0.0.1:8000", db)

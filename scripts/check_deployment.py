@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -53,7 +53,8 @@ def check(production: bool, api_base: str, db_path: Path) -> None:
                     raise RuntimeError("生产 SQLite 数据库及 WAL/SHM 文件权限必须限制为仅所有者可访问（建议 0600）")
         print("通过：生产 Cookie 与 HTTPS 来源配置")
 
-    connection = sqlite3.connect(f"file:{db_path.resolve().as_posix()}?mode=ro", uri=True, timeout=5)
+    db_uri_path = quote(db_path.resolve().as_posix(), safe="/:")
+    connection = sqlite3.connect(f"file:{db_uri_path}?mode=ro", uri=True, timeout=5)
     try:
         result = connection.execute("PRAGMA integrity_check").fetchone()[0]
     finally:
