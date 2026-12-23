@@ -14,12 +14,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
+from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Optional, Set, Tuple, Any
 from dataclasses import dataclass, field, asdict
 from collections import defaultdict
 from skills.pantry_parser import parse_pantry_input_with_llm, parse_pantry_input_fallback, PantryParseError
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -41,7 +45,7 @@ class PantryAwareSkill:
     - 自动计算还需要买什么
     """
 
-    STORAGE_FILE = "data/pantry.json"
+    STORAGE_FILE = str(Path(__file__).resolve().parents[1] / "data" / "pantry.json")
 
     # 食材分类映射
     CATEGORY_MAP = {
@@ -90,9 +94,9 @@ class PantryAwareSkill:
             data = {name: asdict(item) for name, item in self.pantry.items()}
             with open(self.STORAGE_FILE, 'w', encoding='utf-8') as f:
                 json.dump(data, f, ensure_ascii=False, indent=2)
-            print(f"[DEBUG] 已保存到 {self.STORAGE_FILE}: {len(data)} 种食材")
+            logger.info(json.dumps({"event": "pantry_saved", "item_count": len(data)}, ensure_ascii=False))
         except Exception as e:
-            print(f"保存库存失败: {e}")
+            logger.exception(json.dumps({"event": "pantry_save_failed"}, ensure_ascii=False))
 
     def _get_category(self, name: str) -> str:
         """判断食材类别"""
@@ -136,7 +140,6 @@ class PantryAwareSkill:
         """清空所有库存"""
         self.pantry.clear()
         self._save()
-        print("[冰箱] clear_all 执行完毕")  # 调试输出
 
     def remove_item(self, name: str, quantity: Optional[float] = None) -> bool:
         """使用/减少库存，返回是否成功"""
@@ -286,7 +289,7 @@ class PantryAwareSkill:
             return valid_items, action
 
         except PantryParseError as e:
-            print(f"大模型解析失败，使用正则降级: {e}")
+            logger.warning(json.dumps({"event": "pantry_llm_parse_fallback", "error": str(e)}, ensure_ascii=False))
             # 降级到正则解析
             items = parse_pantry_input_fallback(text)
             return items, "add"

@@ -17,6 +17,7 @@ def _clear_model_configuration(monkeypatch):
         "QWEN_API_KEY", "QWEN_MODEL", "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL",
         "SILICONFLOW_API_KEY", "SILICONFLOW_BASE_URL", "SILICONFLOW_MODEL",
         "OPENAI_API_KEY", "OPENAI_BASE_URL", "OPENAI_MODEL",
+        "MEAL_AGENT_LLM_MENU_PROPOSAL",
     ]
     for name in names:
         monkeypatch.delenv(name, raising=False)
@@ -53,6 +54,31 @@ def test_compatible_provider_is_discovered_from_project_dotenv(tmp_path, monkeyp
     assert providers == [{"id": "openai-compatible", "name": "测试模型", "model": "dotenv-model"}]
     assert isinstance(client, llm_qwen.OpenAICompatibleClient)
     assert client.base_url == "https://provider.example.test/v1/chat/completions"
+
+
+def test_non_secret_feature_config_is_read_from_project_dotenv(tmp_path, monkeypatch):
+    monkeypatch.setattr(llm_qwen, "PROJECT_ROOT", tmp_path)
+    monkeypatch.setattr(llm_qwen, "_read_windows_env_key", lambda _names: None)
+    monkeypatch.delenv("MEAL_AGENT_LLM_MENU_PROPOSAL", raising=False)
+    (tmp_path / ".env").write_text("MEAL_AGENT_LLM_MENU_PROPOSAL=1\n", encoding="utf-8")
+
+    assert llm_qwen.get_config_value("MEAL_AGENT_LLM_MENU_PROPOSAL", "0") == "1"
+
+
+def test_dotenv_lookup_ignores_unrelated_working_directory(tmp_path, monkeypatch):
+    project_root = tmp_path / "project"
+    launch_dir = tmp_path / "other"
+    home_dir = tmp_path / "home"
+    project_root.mkdir()
+    launch_dir.mkdir()
+    home_dir.mkdir()
+    (launch_dir / ".env").write_text("QWEN_API_KEY=wrong-project-key\n", encoding="utf-8")
+    monkeypatch.setattr(llm_qwen, "PROJECT_ROOT", project_root)
+    monkeypatch.setattr(llm_qwen.Path, "home", lambda: home_dir)
+    monkeypatch.chdir(launch_dir)
+
+    assert llm_qwen._read_dotenv_key(["QWEN_API_KEY"]) is None
+    assert launch_dir / ".env" not in llm_qwen._candidate_dotenv_paths()
 
 
 def test_placeholder_key_is_not_offered_or_used(monkeypatch):
@@ -152,6 +178,138 @@ def test_compatible_client_sends_chat_payload_and_parses_result(monkeypatch):
     ]
     assert captured["payload"]["response_format"] == {"type": "json_object"}
     assert captured["timeout"] == 60
+
+
+def test_compatible_client_exposes_provider_token_usage(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":12,"completion_tokens":4,"total_tokens":16}}'
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+    client = llm_qwen.OpenAICompatibleClient("secret", "model", "https://provider.test/chat/completions")
+    assert client.generate("question") == "answer"
+    assert client.last_usage == {
+        "input_tokens": 12, "output_tokens": 4, "total_tokens": 16, "source": "provider",
+    }
+
+
+def test_qwen_client_exposes_provider_token_usage(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"output":{"text":"answer"},"usage":{"input_tokens":20,"output_tokens":5}}'
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+    client = llm_qwen.QwenClient("secret")
+    assert client.generate("question") == "answer"
+    assert client.last_usage == {
+        "input_tokens": 20, "output_tokens": 5, "total_tokens": 25, "source": "provider",
+    }
+
+
+def test_qwen_client_sends_remaining_request_budget_as_output_limit(monkeypatch):
+    captured = {}
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"output":{"text":"answer"},"usage":{"input_tokens":5,"output_tokens":2}}'
+
+    def fake_urlopen(request, timeout):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return FakeResponse()
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", fake_urlopen)
+    client = llm_qwen.QwenClient("secret")
+    with llm_qwen.track_model_usage(512):
+        assert client.generate("short") == "answer"
+    assert captured["payload"]["parameters"]["max_tokens"] == 508
+
+
+def test_token_estimate_is_explicitly_marked_when_provider_omits_usage():
+    usage = llm_qwen._usage_summary(None, "你好", "系统", "回答")
+    assert usage["source"] == "estimated_utf8"
+    assert usage["total_tokens"] > 0
+    assert llm_qwen._estimate_tokens("a" * 100) == 75
+    assert llm_qwen._estimate_tokens("中" * 10) == 23
+
+
+def test_request_cost_is_optional_and_only_uses_provider_usage(monkeypatch):
+    tracker = llm_qwen.ModelUsageTracker(512)
+    tracker.record({"input_tokens": 1000, "output_tokens": 200, "total_tokens": 1200, "source": "provider"}, "model-x", "provider-a")
+    monkeypatch.setenv("MODEL_INPUT_USD_PER_MILLION_TOKENS", "2")
+    monkeypatch.setenv("MODEL_OUTPUT_USD_PER_MILLION_TOKENS", "8")
+    assert tracker.summary()["estimated_cost_usd"] == 0.0036
+    tracker.record({"input_tokens": 100, "output_tokens": 20, "total_tokens": 120, "source": "provider"}, "model-x", "provider-b")
+    assert "estimated_cost_usd" not in tracker.summary()
+
+    estimated = llm_qwen.ModelUsageTracker(512)
+    estimated.record({"input_tokens": None, "output_tokens": None, "total_tokens": 1200, "source": "estimated_utf8"}, "model-x", "provider-a")
+    assert "estimated_cost_usd" not in estimated.summary()
+
+    monkeypatch.setenv("MODEL_INPUT_USD_PER_MILLION_TOKENS", "-1")
+    assert "estimated_cost_usd" not in tracker.summary()
+
+
+def test_request_budget_aggregates_provider_usage_and_blocks_later_calls(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"choices":[{"message":{"content":"answer"}}],"usage":{"prompt_tokens":300,"completion_tokens":220,"total_tokens":520}}'
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+    client = llm_qwen.OpenAICompatibleClient("secret", "model", "https://provider.test/chat/completions")
+    requests = []
+    original = llm_qwen.urllib.request.urlopen
+
+    def capture(request, timeout):
+        requests.append(json.loads(request.data.decode("utf-8")))
+        return original(request, timeout)
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", capture)
+    with llm_qwen.track_model_usage(512) as tracker:
+        client.generate("short")
+        assert requests[0]["max_tokens"] == 508
+        assert tracker.summary() == {
+            "calls": 1, "input_tokens": 300, "output_tokens": 220, "total_tokens": 520,
+            "models": ["model"], "providers": ["provider.test"], "source": "provider",
+            "budget_tokens": 512, "budget_exceeded": True,
+            "elapsed_seconds": tracker.summary()["elapsed_seconds"], "time_budget_seconds": 120.0,
+            "time_budget_exceeded": False,
+        }
+        with pytest.raises(llm_qwen.QwenAPIError, match="token"):
+            client.generate("next call")
+        assert tracker.summary()["calls"] == 1
+
+
+def test_request_time_budget_stops_model_call():
+    with llm_qwen.track_model_usage(512, budget_seconds=1) as active:
+        active.started_at -= 2
+        client = llm_qwen.OpenAICompatibleClient("secret", "model", "https://provider.test/chat/completions")
+        with pytest.raises(llm_qwen.QwenAPIError, match="时间预算"):
+            client.generate("short")
+        assert active.summary()["time_budget_exceeded"] is True
 
 
 @pytest.mark.parametrize("missing", ["AI_API_KEY", "AI_BASE_URL", "AI_MODEL"])

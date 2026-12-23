@@ -7,7 +7,6 @@ from skills.price_fetcher import PriceFetcher
 
 
 def test_mock_estimates_are_stable_and_replace_old_random_cache(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
     cache_dir = tmp_path / "data"
     cache_dir.mkdir()
     cache_file = cache_dir / "price_cache.json"
@@ -20,6 +19,7 @@ def test_mock_estimates_are_stable_and_replace_old_random_cache(tmp_path, monkey
             "store": "模拟价格",
         }
     }), encoding="utf-8")
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(cache_file))
 
     first = PriceFetcher().get_price("西红柿")
     second = PriceFetcher().get_price("西红柿")

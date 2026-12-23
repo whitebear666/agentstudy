@@ -23,6 +23,8 @@ from skills.budget_enforcer import BudgetEnforcerSkill  #预算控制
 
 import copy
 import json
+import logging
+from pathlib import Path
 from command_parser import parse_command_with_qwen, CommandParseError
 from typing import Dict, Any, List, Optional
 
@@ -30,9 +32,19 @@ from agent import GroceryMealAgent
 from conversation import ConversationState
 from intent import detect_intent
 from prefs_extractor import extract_prefs_update_local, extract_prefs_update_with_qwen, PrefsExtractError
-from tools import WriteJsonTool
+from tools import ROOT, WriteJsonTool
 from skills.meal_replace import MealReplaceSkill
-from models import DayPlan, MealSet
+from models import DayPlan, MealSet, UserPrefs
+from app.agents.tool_loop import RecipeToolLoop
+from mcp_server import search_recipes
+import llm_qwen
+from llm_qwen import get_qwen_client, QwenAPIError
+
+logger = logging.getLogger(__name__)
+
+
+def _log_event(event: str, **fields: Any) -> None:
+    logger.info(json.dumps({"event": event, **fields}, ensure_ascii=False, default=str))
 
 HELP_TEXT = (
     "你可以用自然语言描述需求，我会记住并可多轮修改。\n\n"
@@ -79,8 +91,9 @@ def _missing_questions(state: ConversationState) -> List[str]:
 
 class AgentController:
     def __init__(self):
-        self.output_dir = "output"
+        self.output_dir = str(Path(__file__).resolve().parent / "output")
         self.state = ConversationState()
+        self._recipe_chat_history: List[Dict[str, str]] = []
         self.agent = GroceryMealAgent()
         self.agent.output_dir = self.output_dir
         self.write_json = WriteJsonTool()
@@ -100,8 +113,24 @@ class AgentController:
         self.current_shopping: Dict[str, str] = {}
         self.current_prefs = None  # 存储生成时的偏好快照
 
+    def restore_session(self, saved: Dict[str, Any]) -> None:
+        """Restore persisted preferences without restoring raw chat history."""
+        prefs = saved.get("prefs") if isinstance(saved, dict) else None
+        if not isinstance(prefs, dict):
+            return
+        allowed = UserPrefs.__dataclass_fields__
+        try:
+            self.state.prefs = UserPrefs(**{key: value for key, value in prefs.items() if key in allowed})
+        except (TypeError, ValueError):
+            logger.warning(json.dumps({"event": "agent_session_restore_rejected"}, ensure_ascii=False))
+            return
+        confirmed = saved.get("confirmed_fields", [])
+        if isinstance(confirmed, list):
+            self.state.confirmed_fields = {field for field in confirmed if isinstance(field, str) and field in allowed}
+
     def reset(self) -> str:
         self.state = ConversationState()
+        self._recipe_chat_history.clear()
         self._undo_stack.clear()
         self.current_day_plans = []
         self.current_shopping = {}
@@ -120,20 +149,20 @@ class AgentController:
 
     def update_pantry(self, text: str) -> str:
         """解析用户输入并更新冰箱库存（使用大模型）"""
-        print(f"[冰箱调试] 收到: {text}")
+        _log_event("pantry_update_received")
 
         # ===== 直接处理清空命令 =====
         if "清空" in text and ("冰箱" in text or "库存" in text):
-            print("[冰箱调试] 执行清空操作")
+            _log_event("pantry_clear_requested")
             self.pantry.clear_all()
             result = self.pantry.get_summary()
-            print(f"[冰箱调试] 清空后: {result}")
+            _log_event("pantry_cleared")
             return "已清空冰箱库存。\n\n" + result
         # ===========================
 
         try:
             items, action = self.pantry.parse_user_input(text)
-            print(f"[冰箱调试] 大模型解析: action={action}, items={items}")
+            _log_event("pantry_input_parsed", action=action, item_count=len(items))
 
             if action == "clear":
                 self.pantry.clear_all()
@@ -160,11 +189,12 @@ class AgentController:
             action_cn = action_names.get(action, "更新")
             return f"已{action_cn} {len(items)} 种食材。\n\n{self.pantry.get_summary()}"
 
-        except Exception as e:
-            print(f"[冰箱调试] 异常: {e}")
-            import traceback
-            traceback.print_exc()
-            return f"解析失败：{e}"
+        except Exception as exc:
+            logger.error(json.dumps({
+                "event": "pantry_update_failed",
+                "error_type": type(exc).__name__,
+            }, ensure_ascii=False))
+            return "冰箱库存更新失败，请稍后重试。"
 
     def show_pantry(self) -> str:
         """显示当前库存"""
@@ -182,6 +212,62 @@ class AgentController:
         if not self.current_day_plans:
             return "还没有生成菜单。请先说「生成」创建菜单。"
         return self.agent.show_current_menu(self.current_day_plans)
+
+    def answer_recipe_question(self, question: str) -> str:
+        """Use the allowlisted recipe tool loop, falling back to local deterministic lookup."""
+        self.agent.last_tool_usage = {"calls": 0, "total_tokens": 0, "source": "local"}
+        self.agent.last_tool_trace = []
+        history = self._recipe_chat_history[-12:]
+
+        def remember(answer: str) -> str:
+            self._recipe_chat_history.extend([
+                {"role": "user", "content": question[:500]},
+                {"role": "assistant", "content": answer[:500]},
+            ])
+            del self._recipe_chat_history[:-12]
+            return answer
+
+        for meal in self.agent.recipe_db:
+            normalized_name = meal.name.replace("的做法", "").replace("做法", "").strip()
+            if normalized_name and normalized_name in question:
+                return remember(self._format_recipe_answer({
+                    "name": meal.name,
+                    "ingredients": meal.ingredients,
+                    "steps": meal.steps,
+                }))
+        loop = None
+        try:
+            loop = RecipeToolLoop(get_qwen_client(), max_steps=3)
+            answer = loop.run(question, history=history)
+            self.agent.last_tool_usage = loop.last_usage
+            self.agent.last_tool_trace = loop.last_steps
+            return remember(answer)
+        except (QwenAPIError, ValueError) as exc:
+            if loop is not None:
+                self.agent.last_tool_usage = loop.last_usage
+                self.agent.last_tool_trace = loop.last_steps
+            logger.info("recipe_tool_loop_fallback error_type=%s", type(exc).__name__)
+        ingredients = sorted(
+            (name for meal in self.agent.recipe_db for name in meal.ingredients if name in question),
+            key=len,
+            reverse=True,
+        )
+        if ingredients:
+            matches = search_recipes(ingredients[0], 5)
+            if matches:
+                names = "、".join(item["name"] for item in matches)
+                return remember(f"菜谱库中找到这些相关菜品：{names}。你可以点名其中一道，我再给你查具体步骤。")
+        return remember("我暂时无法从菜谱库中确认这道菜。你可以说出菜名，或换一个食材关键词再查。")
+
+    @staticmethod
+    def _format_recipe_answer(recipe: Dict[str, Any]) -> str:
+        if recipe.get("error"):
+            return "菜谱库中没有找到这道菜。"
+        ingredients = recipe.get("ingredients", {})
+        steps = recipe.get("steps", [])
+        ingredient_lines = "\n".join(f"- {name}：{quantity}" for name, quantity in ingredients.items())
+        step_lines = "\n".join(f"{index}. {step}" for index, step in enumerate(steps, 1))
+        return f"【{recipe['name']}】\n食材：\n{ingredient_lines}\n做法：\n{step_lines}"
 
     def _format_next_step_hint(self) -> str:
         qs = _missing_questions(self.state)
@@ -212,6 +298,14 @@ class AgentController:
         return merged
 
     def generate(self, tk_root=None, pantry_data=None) -> str:
+        with llm_qwen.track_model_usage() as usage:
+            self.agent.last_model_usage = None
+            try:
+                return self._generate(tk_root=tk_root, pantry_data=pantry_data)
+            finally:
+                self.agent.last_model_usage = usage.summary()
+
+    def _generate(self, tk_root=None, pantry_data=None) -> str:
         qs = _missing_questions(self.state)
         if qs:
             return "在生成前，我还需要确认一下：\n- " + "\n- ".join(qs)
@@ -239,7 +333,7 @@ class AgentController:
             nutrition_md = self.nutrition_calculator.render_nutrition_markdown(plans, prefs.health_goal)
             self.agent.write_text.run(f"{self.output_dir}/nutrition_report.md", nutrition_md)
         except Exception as e:
-            print(f"生成营养报告失败: {e}")
+            logger.exception(json.dumps({"event": "nutrition_report_failed"}, ensure_ascii=False))
 
         preview = self.agent.show_current_menu(plans)
 
@@ -380,7 +474,7 @@ class AgentController:
 
         # 尝试加载冰箱数据
         try:
-            fridge = self.agent.read_json.run("data/fridge.json")
+            fridge = self.agent.read_json.run(str(ROOT / "data" / "fridge.json"))
             have_all = sum((fridge.get(cat, []) for cat in fridge.keys()), [])
         except Exception:
             have_all = []
@@ -388,7 +482,7 @@ class AgentController:
         def add_mealset(ms: MealSet) -> None:
             if not ms:
                 return
-            for meal in [ms.main, ms.side, ms.staple, ms.soup]:
+            for meal in [ms.main, ms.side, ms.staple, ms.soup, *ms.extras]:
                 if not meal:
                     continue
                 for k, v in meal.ingredients.items():
@@ -411,9 +505,27 @@ class AgentController:
             self.agent.write_text.run(f"{self.output_dir}/shopping_list.md", shopping_md)
 
     def handle_user_message(self, text: str) -> str:
+        with llm_qwen.track_model_usage() as usage:
+            self.agent.last_model_usage = None
+            try:
+                normalized = (text or "").strip()
+                response = self._handle_user_message(normalized)
+                if normalized and not response.startswith("已重置本次会话"):
+                    self.state.history.extend([
+                        {"role": "user", "content": normalized[:500]},
+                        {"role": "assistant", "content": response[:500]},
+                    ])
+                    del self.state.history[:-12]
+                return response
+            finally:
+                self.agent.last_model_usage = usage.summary()
+
+    def _handle_user_message(self, text: str) -> str:
         text = (text or "").strip()
         if not text:
             return "请输入你的需求。"
+        self.agent.last_tool_usage = None
+        self.agent.last_tool_trace = []
 
         # ========== 清空冰箱：最高优先级 ==========
         if text in ["清空冰箱", "清空库存", "重置冰箱", "重置库存", "清空"]:
@@ -433,11 +545,12 @@ class AgentController:
             return self.update_pantry(text)
         # ============================================
 
-        self.state.history.append({"role": "user", "content": text})
+        if any(marker in text for marker in ("怎么做", "做法", "步骤", "如何制作", "制作方法")):
+            return self.answer_recipe_question(text)
 
         # 1) 优先：让大模型解析为"结构化命令"，能解析就直接执行
         try:
-            cmd = parse_command_with_qwen(text, retries=1)
+            cmd = parse_command_with_qwen(text, retries=1, history=self.state.history)
 
             # ===== 关键修改：在 try 块中再次检查冰箱命令 =====
             # 防止 LLM 误判为其他意图
@@ -466,6 +579,8 @@ class AgentController:
                 return self.show_prefs()
             if cmd.intent == "show_menu":
                 return self.show_current_menu()
+            if cmd.intent == "recipe_question":
+                return self.answer_recipe_question(text)
             if cmd.intent == "generate":
                 return self.generate()
             if cmd.intent == "replace":

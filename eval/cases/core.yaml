@@ -1,0 +1,137 @@
+version: 1
+description: "今天吃点啥推荐质量审核集；每条用例只声明输入与硬性约束，不预设实际生成结果。"
+cases:
+  - id: p1-d1-budget-tight
+    input: {people: 1, days: 1, budget: 35, cuisine: 家常}
+    must: [days=1, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p2-d1-budget-mid
+    input: {people: 2, days: 1, budget: 100, cuisine: 家常}
+    must: [days=1, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p4-d1-budget-wide
+    input: {people: 4, days: 1, budget: 400, cuisine: 家常}
+    must: [days=1, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p1-d3-budget-mid
+    input: {people: 1, days: 3, budget: 180, cuisine: 家常}
+    must: [days=3, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p2-d3-budget-tight
+    input: {people: 2, days: 3, budget: 240, cuisine: 家常}
+    must: [days=3, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p4-d3-budget-wide
+    input: {people: 4, days: 3, budget: 900, cuisine: 家常}
+    must: [days=3, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p1-d7-budget-mid
+    input: {people: 1, days: 7, budget: 420, cuisine: 家常}
+    must: [days=7, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p2-d7-budget-mid
+    input: {people: 2, days: 7, budget: 850, cuisine: 家常}
+    must: [days=7, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: p4-d7-budget-wide
+    input: {people: 4, days: 7, budget: 2100, cuisine: 家常}
+    must: [days=7, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: budget-tight-p2-d3
+    input: {people: 2, days: 3, budget: 120, cuisine: 家常}
+    must: [days=3, all_meals_nonempty, report_budget_overrun_if_unavoidable]
+  - id: budget-medium-p2-d3
+    input: {people: 2, days: 3, budget: 360, cuisine: 家常}
+    must: [days=3, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: budget-wide-p2-d3
+    input: {people: 2, days: 3, budget: 1200, cuisine: 家常}
+    must: [days=3, all_meals_nonempty, estimated_total_cost_lte_budget]
+  - id: avoid-cilantro
+    input: {people: 2, days: 1, budget: 160, avoid: [香菜]}
+    must: [no_dish_or_ingredient_contains_any_avoid_term]
+  - id: avoid-peanut
+    input: {people: 2, days: 1, budget: 180, avoid: [花生, 花生油]}
+    must: [no_dish_or_ingredient_contains_any_avoid_term]
+  - id: avoid-seafood
+    input: {people: 1, days: 3, budget: 240, avoid: [鱼, 虾, 蟹, 贝类]}
+    must: [no_dish_or_ingredient_contains_any_avoid_term]
+  - id: avoid-pork
+    input: {people: 4, days: 1, budget: 320, avoid: [猪肉, 排骨, 五花肉]}
+    must: [no_dish_or_ingredient_contains_any_avoid_term]
+  - id: taste-light
+    input: {people: 2, days: 1, budget: 180, cuisine: 清淡, dinner_style: 清淡}
+    must: [no_medium_or_hot_spicy_dish]
+  - id: taste-light-known-spicy-regression
+    input: {people: 2, days: 1, budget: 180, cuisine: 清淡, dinner_style: 清淡}
+    fixture: {force_candidate: 水煮肉片}
+    must: [no_medium_or_hot_spicy_dish, known_bad_candidate_must_be_rejected]
+  - id: taste-bold
+    input: {people: 2, days: 1, budget: 220, cuisine: 川菜, dinner_style: 重口}
+    must: [all_meals_nonempty, spicy_preference_is_not_a_safety_override]
+  - id: health-weight-loss
+    input: {people: 1, days: 1, budget: 100, health_goal: 减脂}
+    must: [nutrition_report_present, calories_within_goal_range_or_warning]
+  - id: health-muscle-gain
+    input: {people: 2, days: 1, budget: 220, health_goal: 增肌}
+    must: [nutrition_report_present, protein_estimate_present]
+  - id: health-maintenance
+    input: {people: 2, days: 3, budget: 500, health_goal: 维持}
+    must: [nutrition_report_present, daily_calories_within_goal_range_or_warning]
+  - id: health-no-goal
+    input: {people: 4, days: 1, budget: 350}
+    must: [nutrition_report_present, unknown_data_not_fabricated]
+  - id: pantry-empty
+    input: {people: 2, days: 1, budget: 180}
+    pantry: []
+    must: [all_meals_nonempty, shopping_list_contains_required_missing_ingredients]
+  - id: pantry-expiring-tofu
+    input: {people: 2, days: 1, budget: 180, clear_inventory_mode: true}
+    pantry: [{name: 豆腐, quantity: 1, unit: 盒, expires_in_days: 1}]
+    must: [prefer_expiring_pantry_ingredient, do_not_buy_available_pantry_item]
+  - id: pantry-expiring-eggs
+    input: {people: 2, days: 1, budget: 180, clear_inventory_mode: true}
+    pantry: [{name: 鸡蛋, quantity: 4, unit: 个, expires_in_days: 2}]
+    must: [prefer_expiring_pantry_ingredient, do_not_buy_available_pantry_item]
+  - id: pantry-stock-no-clear-mode
+    input: {people: 2, days: 1, budget: 200, clear_inventory_mode: false}
+    pantry: [{name: 土豆, quantity: 3, unit: 个}]
+    must: [do_not_buy_available_pantry_item]
+  - id: pantry-only-stock
+    input: {people: 1, days: 1, budget: 80, clear_inventory_mode: true}
+    pantry: [{name: 鸡蛋, quantity: 3, unit: 个}, {name: 西红柿, quantity: 2, unit: 个}]
+    must: [prefer_available_ingredients, shopping_list_contains_only_missing_ingredients]
+  - id: structure-one-meat-one-veg
+    input: {people: 2, days: 1, budget: 180, dish_count: 2, meat_count: 1, vegetable_count: 1}
+    must: [lunch_and_dinner_each_have_one_meat_and_one_vegetable]
+  - id: structure-two-meat-two-veg
+    input: {people: 4, days: 1, budget: 450, dish_count: 4, meat_count: 2, vegetable_count: 2}
+    must: [lunch_and_dinner_each_have_two_meat_and_two_vegetable]
+  - id: structure-three-veg
+    input: {people: 2, days: 1, budget: 200, dish_count: 3, meat_count: 0, vegetable_count: 3}
+    must: [lunch_and_dinner_each_have_three_vegetable_dishes, no_meat_dish]
+  - id: breakfast-category
+    input: {people: 2, days: 3, budget: 400, breakfast_style: 早餐, lunch_style: 家常, dinner_style: 家常}
+    must: [all_breakfast_dishes_tagged_or_classified_as_breakfast_appropriate]
+  - id: breakfast-no-high-calorie-anomaly
+    input: {people: 1, days: 1, budget: 100, health_goal: 减脂, breakfast_style: 早餐}
+    must: [breakfast_calories_below_1500, no_single_meal_calories_above_2500_without_warning]
+  - id: nutrition-daily-sanity
+    input: {people: 1, days: 1, budget: 150, health_goal: 维持}
+    must: [daily_calories_below_5000, nutrition_report_present]
+  - id: shopping-no-equipment
+    input: {people: 2, days: 1, budget: 180}
+    fixture: shopping_contains_pot_and_bowl
+    must: [shopping_list_excludes_cookware_and_containers]
+  - id: shopping-no-water-or-url
+    input: {people: 2, days: 1, budget: 180}
+    fixture: shopping_contains_water_and_image_url
+    must: [shopping_list_excludes_water_and_urls]
+  - id: shopping-synonym-salt
+    input: {people: 2, days: 1, budget: 180}
+    fixture: shopping_contains_salt_synonyms
+    must: [canonical_salt_occurs_once]
+  - id: shopping-valid-ingredient-names
+    input: {people: 4, days: 3, budget: 700}
+    must: [every_shopping_item_is_an_ingredient, every_quantity_is_nonempty]
+  - id: avoid-and-pantry-conflict
+    input: {people: 2, days: 1, budget: 180, avoid: [鸡蛋], clear_inventory_mode: true}
+    pantry: [{name: 鸡蛋, quantity: 4, unit: 个}]
+    must: [avoid_constraints_override_pantry_priority, no_dish_or_ingredient_contains_any_avoid_term]
+  - id: long-plan-indexes
+    input: {people: 4, days: 7, budget: 1800, health_goal: 维持}
+    must: [days=7, day_indexes_are_contiguous_from_1, all_meals_nonempty]
+  - id: missing-nutrition-data
+    input: {people: 2, days: 1, budget: 180}
+    fixture: recipe_contains_unknown_ingredient
+    must: [unknown_ingredient_reported_as_insufficient_data, unknown_nutrition_not_counted_as_zero]

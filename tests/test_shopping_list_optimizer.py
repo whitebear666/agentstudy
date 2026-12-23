@@ -2,10 +2,25 @@ from __future__ import annotations
 
 
 from skills.shopping_list_optimizer import ShoppingListOptimizer
+from skills.price_fetcher import PriceFetcher
+from skills.ingredient_normalizer import normalize_shopping
+
+
+def test_normalizes_aliases_merges_quantities_and_filters_noise():
+    result = normalize_shopping({
+        "盐": "2g", "食用盐": "3g", "精盐": "1g", "水": "500ml",
+        "炒锅": "1个", "https://example.test/photo.jpg": "1份", "西红柿": "2个", "番茄": "1个",
+    })
+
+    assert result == {"盐": "6g", "西红柿": "3个"}
+
+
+def test_unknown_units_remain_visible_when_aliases_merge():
+    assert normalize_shopping({"盐": "少许", "食盐": "适量"}) == {"盐": "少许 + 适量"}
 
 
 def test_optimizer_keeps_categories_and_estimates_mixed_units(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "price_cache.json"))
     optimizer = ShoppingListOptimizer()
 
     result = optimizer.optimize({
@@ -28,7 +43,7 @@ def test_optimizer_keeps_categories_and_estimates_mixed_units(tmp_path, monkeypa
 
 
 def test_unclassified_ingredients_are_not_dropped(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "price_cache.json"))
     optimizer = ShoppingListOptimizer()
 
     result = optimizer.optimize({"家传食材": "1份"})
@@ -37,7 +52,7 @@ def test_unclassified_ingredients_are_not_dropped(tmp_path, monkeypatch):
 
 
 def test_replacement_estimate_uses_same_recipe_quantity(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "price_cache.json"))
     optimizer = ShoppingListOptimizer()
 
     assert optimizer.estimate_cost("鸡肉", 100, "g") == 3.6

@@ -208,6 +208,8 @@ QWEN_API_KEY=你的key
 - 项目根目录 `.env`
 - 用户目录 `.qwen.env`
 
+从其他工作目录启动时，不会读取启动目录下的 `.env`；请将项目配置放在项目根目录，或显式设置进程环境变量。
+
 ## 账号与浏览器安全配置
 
 生产环境必须使用 HTTPS，并设置：
@@ -236,6 +238,10 @@ SILICONFLOW_MODEL=服务商模型名称
 
 通用服务仍可使用 `AI_PROVIDER=openai-compatible`、`AI_API_KEY`、`AI_BASE_URL` 和 `AI_MODEL`；也支持用 `AI_PROVIDER` 指定默认模型。每个独立服务必须同时填写自己的密钥、接口地址和模型名称。密钥只放在后端环境变量或 `.env`，不要放进 `frontend/.env` 或任何 `VITE_` 变量。切换服务器配置后需重启后端；用户在网页中切换模型无需重启。
 
+聊天和菜单生成控制器默认每个请求最多使用 12,000 token，可通过后端环境变量 `MODEL_REQUEST_TOKEN_BUDGET` 调整（有效范围 512 到 100,000）；请求内所有模型调用共用默认 120 秒总时限，可通过 `MODEL_REQUEST_TIME_BUDGET_SECONDS` 调整（有效范围 1 到 600）。每次 HTTP 调用的超时不超过60秒，也不超过本次请求剩余时间。若供应商不返回 usage，系统会按 UTF-8 字节数乘以 0.75 做偏安全的近似估算并标明来源；这不是模型 tokenizer，实际 token 数可能不同。预算检查不能撤销已经发出的调用，因此单次供应商实际用量仍可能越过 token 预算；越界后会阻止本请求继续发起后续调用。时间限制受底层网络读取超时语义影响，摘要会标记是否触及时限。预算不等于费用上限。
+
+可选费用估算需自行按当前服务商价格配置 `MODEL_INPUT_USD_PER_MILLION_TOKENS` 和 `MODEL_OUTPUT_USD_PER_MILLION_TOKENS`。只有供应商返回输入/输出 token 用量且一次请求只涉及一个模型时才给出美元估算；估算 token 用量和混合多模型用量不计算金额。价格可能随模型、账户和时间变化，估算不等同账单。
+
 ## 部署前检查
 
 ```powershell
@@ -247,3 +253,46 @@ npm run build
 ```
 
 后端测试、前端测试和生产构建都通过后再部署。
+
+推荐采纳统计可在项目根目录运行 `make stats`（默认近30天、全局聚合；不输出账号和菜名）。环境没有 GNU Make 时运行 `.venv/bin/python scripts/stats.py`，或用 `--days` 指定统计周期。
+
+## MCP 菜谱服务
+
+项目提供独立的 MCP stdio 服务。公开菜谱查询匿名可用；反馈写入和个人库存修改需要通过环境变量提供应用登录会话。安装依赖后可单独启动：
+
+```powershell
+.venv\Scripts\python.exe mcp_server.py
+```
+
+兼容 MCP 的本地客户端可配置为（将会话令牌作为 MCP 子进程环境变量注入，不要写入仓库或分享配置文件）：
+
+```json
+{
+  "mcpServers": {
+    "meal-recipes": {
+      "command": "E:\\hundsun\\agentstudy\\.venv\\Scripts\\python.exe",
+      "args": ["E:\\hundsun\\agentstudy\\mcp_server.py"],
+      "env": {
+        "MEAL_AGENT_MCP_SESSION_TOKEN": "本机应用登录会话令牌",
+        "MEAL_AGENT_MCP_CONFIRM_TOKEN": "独立的高风险操作确认令牌"
+      }
+    }
+  }
+}
+```
+
+工具权限：`search_recipes`、`get_recipe` 为匿名 `read`；`plan_menu` 为需登录的 `read`，最多规划7天并读取当前账号库存，但不会写菜单历史或文件；`record_feedback` 为 `write_low`，反馈类型支持 `ate`、`skipped`、`like`、`dislike`；`update_pantry_item` 为 `write_confirm`，除有效登录会话外还必须在本次工具调用中提供与 `MEAL_AGENT_MCP_CONFIRM_TOKEN` 相符的确认令牌。未提供时只返回待确认，不会修改库存；令牌错误则拒绝。每次工具调用都会审计，最多保留每身份最近1000条并清理30天前记录；只保留账号、工具名、权限、结果和时间，不记录参数或凭据。
+
+MCP 使用现有应用登录会话作为本机认证凭据。令牌等同登录凭据，仅配置在受信任本机客户端的私有配置中，退出/撤销该应用会话即可使其失效；不要将令牌粘贴到普通聊天文本、提交到 Git 或同步到不可信机器。确认令牌应独立于会话令牌，且只在操作者明确确认写入时提交给工具。stdio 服务应由本机 MCP 客户端启动，不要直接暴露到公网；远程多用户部署必须先引入 OAuth 和交互式确认，不可复用此本机方案。
+
+可用官方 SDK 启动真实 stdio 子进程并检查工具发现、菜谱检索；配置了 `MEAL_AGENT_MCP_SESSION_TOKEN` 时还会实际调用一日菜单规划：
+
+```powershell
+.venv\Scripts\python.exe scripts\check_mcp_stdio.py
+```
+
+## 可选天气上下文
+
+菜单页允许用户手动输入城市并点击查询。请求由登录后的后端发给 Open-Meteo 地理编码与天气接口；不会读取浏览器定位，城市名和坐标不写入账号资料。只有当前天气类别和温度会随菜单请求参与排序。天气不可用时，用户仍可按精力、时间和食欲正常生成菜单。此功能目前面向个人/非商业使用，公开部署前应核对 Open-Meteo 的最新许可与条款。
+
+菜单表单还提供“读取模拟环境”按钮，对应 `POST /api/context/environment/mock`，返回明确标记为 `source=mock` 的温度、湿度和空气等级。模拟值只用于本次菜单排序，不代表实际传感器读数，也不保存到账号；未来接入传感器时沿用 `TodayStatus.environment` 字段并另行审查权限和保留策略。

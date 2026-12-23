@@ -26,6 +26,8 @@ from pydantic import BaseModel, Field
 from agent_controller import AgentController
 from models import Meal, RecipeMeta
 from skills.cooking_profile import build_mealset_timeline
+from skills.weather_context import get_current_weather, WeatherLookupError
+from skills.environment_context import get_mock_environment
 import database
 import hashlib
 import hmac
@@ -66,6 +68,7 @@ class _ControllerProxy:
             _controllers[user_id] = AgentController()
             _controllers[user_id].output_dir = OUTPUT_DIR / f"user_{user_id}"
             _controllers[user_id].agent.output_dir = OUTPUT_DIR / f"user_{user_id}"
+            _controllers[user_id].restore_session(database.load_agent_session(user_id))
         return getattr(_controllers[user_id], name)
 
 
@@ -166,10 +169,24 @@ class RecipeFeedbackRequest(BaseModel):
     feedback_type: str
 
 
+class EnvironmentStatus(BaseModel):
+    temperature_c: float = Field(ge=-10, le=60)
+    humidity_percent: float = Field(ge=0, le=100)
+    air_quality: Literal["good", "moderate", "poor"]
+    source: Literal["mock", "sensor"] = "mock"
+
+
 class TodayStatus(BaseModel):
     energy: Literal["low", "normal", "high"] = "normal"
     time_limit: int = Field(default=45, ge=10, le=240)
     appetite: Literal["any", "light", "hearty"] = "any"
+    weather: Optional[Literal["clear", "cloudy", "rain", "snow", "storm"]] = None
+    temperature_c: Optional[float] = Field(default=None, ge=-90, le=60)
+    environment: Optional[EnvironmentStatus] = None
+
+
+class WeatherRequest(BaseModel):
+    city: str = Field(min_length=1, max_length=80)
 
 
 class GenerateRequest(BaseModel):
@@ -348,6 +365,8 @@ def _artifacts() -> Dict[str, Any]:
         "pantry": _pantry_items(),
         "expiringPantry": _expiring_pantry_items(),
         "planReasons": _plan_reasons(),
+        "executionTrace": getattr(controller.agent, "last_execution_trace", []),
+        "modelUsage": getattr(controller.agent, "last_model_usage", getattr(controller.agent, "last_tool_usage", None)),
     }
 
 
@@ -358,6 +377,7 @@ def _meal_payload(meal) -> Optional[Dict[str, Any]]:
         "name": meal.name,
         "ingredients": meal.ingredients,
         "steps": meal.steps,
+        "tags": meal.tags,
         "meta": {
             "difficulty": meal.meta.difficulty,
             "cook_time_minutes": meal.meta.cook_time_minutes,
@@ -377,6 +397,7 @@ def _mealset_payload(title: str, mealset) -> Dict[str, Any]:
             "side": _meal_payload(mealset.side),
             "staple": _meal_payload(mealset.staple),
             "soup": _meal_payload(mealset.soup),
+            **{f"extra_{index + 1}": _meal_payload(meal) for index, meal in enumerate(mealset.extras)},
         },
         "timeline": _timeline_payload(mealset),
     }
@@ -431,6 +452,21 @@ def _recipe_reasons(meal) -> List[str]:
         reasons.append("考虑到今天有些累，优先选择了简单做法")
     if status.get("appetite") == "light" and any(word in meal.name for word in ("清蒸", "白灼", "凉拌", "青菜", "豆腐", "汤")):
         reasons.append("符合今天想吃清淡一些的偏好")
+    if status.get("weather") in {"rain", "snow", "storm"} and any(word in meal.name for word in ("汤", "粥", "炖", "煲")):
+        reasons.append("天气偏冷或有降水，优先考虑热菜")
+    if isinstance(status.get("temperature_c"), (int, float)) and status["temperature_c"] >= 30 and any(
+        word in meal.name for word in ("凉拌", "沙拉", "蒸", "白灼")
+    ):
+        reasons.append("气温较高，优先考虑清爽做法")
+    environment = status.get("environment") or {}
+    if isinstance(environment, dict) and (
+        environment.get("temperature_c", 0) >= 28 or environment.get("humidity_percent", 0) >= 75
+    ) and any(word in meal.name for word in ("凉拌", "沙拉", "蒸", "白灼", "青菜")):
+        reasons.append("室内偏热或潮湿，优先考虑清爽做法")
+    if isinstance(environment, dict) and environment.get("air_quality") == "poor" and any(
+        word in meal.name for word in ("蒸", "煮", "炖", "汤")
+    ):
+        reasons.append("室内空气等级偏低，优先考虑少油烟做法")
     return reasons[:4]
 
 
@@ -450,10 +486,20 @@ def _plan_reasons() -> List[str]:
         reasons.append("已降低最近吃过菜品的重复概率")
     if prefs.feedback_avoid_recipes:
         reasons.append("已避开你反馈不喜欢或太麻烦的菜")
+    reasons.extend(getattr(controller.agent, "last_schedule_notes", []))
     status = prefs.today_status or {}
     if status:
         energy_labels = {"low": "有些疲惫", "normal": "状态正常", "high": "精力充足"}
         reasons.append(f"已参考今天的状态：{energy_labels.get(status.get('energy'), '状态正常')}，可用时间约 {status.get('time_limit', 45)} 分钟")
+        if status.get("weather"):
+            weather_labels = {"clear": "晴", "cloudy": "多云", "rain": "有雨", "snow": "有雪", "storm": "雷雨"}
+            weather_label = weather_labels.get(status["weather"], "天气信息")
+            reasons.append(f"已参考你主动查询的天气：{status.get('temperature_c')}℃，{weather_label}")
+        environment = status.get("environment") or {}
+        if isinstance(environment, dict):
+            air_labels = {"good": "良好", "moderate": "一般", "poor": "较差"}
+            source_label = "模拟环境" if environment.get("source") == "mock" else "环境数据"
+            reasons.append(f"已参考本次{source_label}上下文（空气等级{air_labels.get(environment.get('air_quality'), '未知')}）")
     return reasons[:6]
 
 
@@ -620,7 +666,10 @@ def login(req: AuthRequest, request: Request, response: Response) -> Dict[str, A
 def logout(request: Request, response: Response) -> Dict[str, bool]:
     token = request.cookies.get("meal_session", "")
     if token:
+        user = database.get_session_user(token)
         database.revoke_session(token)
+        if user:
+            _controllers.pop(int(user["id"]), None)
     response.delete_cookie("meal_session", path="/")
     return {"ok": True}
 
@@ -697,16 +746,41 @@ def menu_history(user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any
     return {"items": database.list_menu_history(user["id"])}
 
 
+@app.get("/api/agent/runs")
+def agent_runs(user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any]:
+    """Return per-account execution metadata without prompts or meal artifacts."""
+    return {"items": database.list_agent_runs(user["id"])}
+
+
 @app.post("/api/recipes/feedback")
 def recipe_feedback(req: RecipeFeedbackRequest, user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, bool]:
     name = req.recipe_name.strip()
-    allowed_types = {"like", "expensive", "spicy", "trouble", "dislike"}
+    allowed_types = {"like", "expensive", "spicy", "trouble", "dislike", "ate", "skipped"}
     if not name or len(name) > 120:
         raise HTTPException(status_code=422, detail="菜名不能为空且不能超过120个字符")
     if req.feedback_type not in allowed_types:
         raise HTTPException(status_code=422, detail="不支持的反馈类型")
     database.add_recipe_feedback(user["id"], name, req.feedback_type)
     return {"ok": True}
+
+
+@app.get("/api/recipes/feedback/summary")
+def recipe_feedback_summary(user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any]:
+    return database.recipe_feedback_summary(user["id"])
+
+
+@app.post("/api/context/weather")
+def current_weather(req: WeatherRequest, _user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any]:
+    try:
+        return get_current_weather(req.city)
+    except WeatherLookupError as exc:
+        raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+
+@app.post("/api/context/environment/mock")
+def mock_environment(_user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any]:
+    """Return an explicitly requested, non-persistent simulated environment sample."""
+    return get_mock_environment()
 
 
 @app.delete("/api/account")
@@ -730,7 +804,19 @@ def state() -> Dict[str, Any]:
 
 @app.post("/api/chat")
 def chat(req: ChatRequest) -> Dict[str, Any]:
-    reply = controller.handle_user_message(req.message)
+    try:
+        budget_tokens = min(100000, max(512, int(os.getenv("MODEL_REQUEST_TOKEN_BUDGET", "12000"))))
+    except ValueError:
+        budget_tokens = 12000
+    with llm_qwen.track_model_usage(budget_tokens) as usage:
+        reply = controller.handle_user_message(req.message)
+    trace = getattr(controller.agent, "last_tool_trace", [])
+    user_id = _active_user_id.get()
+    if user_id is not None:
+        database.save_agent_session(user_id, vars(controller.state.prefs), list(controller.state.confirmed_fields))
+    if user_id is not None and trace:
+        database.add_agent_run(user_id, "recipe_tool_loop", trace)
+    controller.agent.last_model_usage = usage.summary()
     return {
         "reply": reply,
         "artifacts": _artifacts(),
@@ -754,7 +840,9 @@ def generate(req: GenerateRequest) -> Dict[str, Any]:
     prefs.dinner_style = req.dinner_style
     prefs.health_goal = req.health_goal
     feedback_prefs = database.recipe_feedback_preferences(_active_user_id.get()) if _active_user_id.get() is not None else {"favorites": [], "avoid": []}
-    prefs.recent_recipes = [item.strip() for item in req.recent_recipes if item.strip()] or None
+    user_id = _active_user_id.get()
+    recent = database.recently_eaten_recipes(user_id, days=7) if user_id is not None else req.recent_recipes
+    prefs.recent_recipes = [item.strip() for item in recent if item.strip()] or None
     feedback_avoid = list(dict.fromkeys(
         [item.strip() for item in req.feedback_avoid_recipes if item.strip()] + feedback_prefs["avoid"]
     ))
@@ -769,14 +857,27 @@ def generate(req: GenerateRequest) -> Dict[str, Any]:
     prefs.clear_inventory_mode = bool(req.clear_inventory_mode)
     prefs.today_status = req.today_status.model_dump()
     controller.state.confirmed_fields.update({"people", "days"})
-    reply = controller.generate(pantry_data={item["name"]: item for item in _pantry_items()})
-    artifacts = _artifacts()
     user_id = _active_user_id.get()
+    if user_id is not None:
+        database.save_agent_session(user_id, vars(prefs), list(controller.state.confirmed_fields))
+    controller.agent.last_execution_trace = []
+    try:
+        reply = controller.generate(pantry_data={item["name"]: item for item in _pantry_items()})
+    except Exception:
+        failure_trace = getattr(controller.agent, "last_execution_trace", [])
+        if user_id is not None and failure_trace:
+            database.add_agent_run(user_id, "menu_generation_failed", failure_trace)
+        raise
+    artifacts = _artifacts()
+    run_id = None
+    trace = getattr(controller.agent, "last_execution_trace", [])
+    if user_id is not None and trace:
+        run_id = database.add_agent_run(user_id, "menu_generation", trace)
     if user_id is not None and artifacts.get("menu"):
         prefs_data = artifacts.get("prefs") or {}
         title = f"{prefs_data.get('days', 1)}天菜单 · {prefs_data.get('people', '未知')}人"
         database.add_menu_history(user_id, title, artifacts)
-    return {"reply": reply, "artifacts": artifacts, "recipes": _recipe_payload()}
+    return {"reply": reply, "artifacts": artifacts, "recipes": _recipe_payload(), "agent_run_id": run_id}
 
 
 @app.get("/api/recipes")
@@ -846,7 +947,20 @@ def replace_menu_meal(req: ReplaceMealRequest) -> Dict[str, Any]:
 @app.post("/api/menu/remove")
 def remove_menu_meal(req: RemoveMealRequest) -> Dict[str, Any]:
     mealset = _find_mealset(req.day, req.meal_type)
-    if mealset is None or req.part_type not in {"main", "side", "staple", "soup"}:
+    if mealset is None:
+        return {"reply": "未找到要删除的菜。", "artifacts": _artifacts(), "recipes": _recipe_payload()}
+    if req.part_type.startswith("extra_"):
+        try:
+            extra_index = int(req.part_type.removeprefix("extra_")) - 1
+        except ValueError:
+            extra_index = -1
+        if not 0 <= extra_index < len(mealset.extras):
+            return {"reply": "未找到要删除的加菜。", "artifacts": _artifacts(), "recipes": _recipe_payload()}
+        old_meal = mealset.extras.pop(extra_index)
+        controller._rebuild_shopping_list()
+        _persist_current_menu()
+        return {"reply": f"已删除 {old_meal.name}，并更新购物清单。", "artifacts": _artifacts(), "recipes": _recipe_payload()}
+    if req.part_type not in {"main", "side", "staple", "soup"}:
         return {"reply": "未找到要删除的菜。", "artifacts": _artifacts(), "recipes": _recipe_payload()}
     old_meal = getattr(mealset, req.part_type, None)
     if old_meal is None:

@@ -26,7 +26,8 @@ E:\hundsun\agentstudy
 │       ├── menu_graph.py      # LangGraph 协调器：调度菜单规划和专职分析 Agent
 │       ├── quality_agent.py  # 校验菜单结构、天数和购物清单
 │       ├── nutrition_agent.py # 营养估算、未知食材提示和健康目标评估
-│       └── budget_agent.py    # 模拟估价、预算状态和替换建议
+│       ├── budget_agent.py    # 模拟估价、预算状态和替换建议
+│       └── tool_loop.py       # 菜谱问答的受限工具循环
 ├── agent_controller.py        # 对话控制器：聊天状态、生成、换菜、删菜
 ├── models.py                  # 核心数据结构：UserPrefs、Meal、MealSet、DayPlan
 ├── llm_qwen.py                # Qwen API 客户端封装，读取 QWEN_API_KEY 等 key
@@ -155,6 +156,7 @@ React 页面
 - 已有基础注册、登录、个人资料、数据导出和账号删除能力
 - 登录与注册接口已有失败限流；密码采用 PBKDF2 哈希，服务端会话只保存令牌哈希
 - LangGraph 已接入菜单生成主流程，并将结构校验、营养分析、预算分析拆分为专职 Agent；规划主体仍复用本地菜谱领域逻辑
+- 菜谱问答使用 provider-neutral JSON 工具循环，只有公开菜谱搜索和详情查询可调用，最多3轮；私人自定义菜谱命中时优先在本地直接返回
 - 没有 Docker
 - Linux 部署有 systemd、Nginx 模板和部署冒烟检查，但首次部署、升级、备份恢复仍待 Linux 实机验证；没有一键云部署脚本
 - 没有复杂状态管理库，例如 Redux

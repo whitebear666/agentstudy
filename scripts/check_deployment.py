@@ -74,14 +74,20 @@ def check(production: bool, api_base: str, db_path: Path) -> None:
     print("通过：API 健康状态与未登录访问拦截")
 
 
+def resolve_database_argument(path: Path) -> Path:
+    candidate = path.expanduser()
+    return (candidate if candidate.is_absolute() else ROOT / candidate).resolve()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-base", default=os.getenv("API_BASE", "http://127.0.0.1:8000"))
     parser.add_argument("--db", type=Path, default=Path(os.getenv("MEAL_AGENT_DB", ROOT / "instance" / "meal_agent.db")))
     parser.add_argument("--production", action="store_true", help="同时验证 HTTPS Cookie 和来源白名单")
     args = parser.parse_args()
+    db_path = resolve_database_argument(args.db)
     try:
-        check(args.production, args.api_base, args.db)
+        check(args.production, args.api_base, db_path)
     except (OSError, sqlite3.Error, RuntimeError) as error:
         print(f"部署检查失败：{error}", file=sys.stderr)
         return 1

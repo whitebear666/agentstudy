@@ -12,11 +12,14 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
+from skills.meal_classifier import MealClassifierSkill
+
 
 class MenuQualityAgent:
     """Deterministic structural checks for generated meal plans."""
 
     def run(self, prefs: Any, plans: List[Any], shopping: Dict[str, str]) -> Dict[str, Any]:
+        classifier = MealClassifierSkill()
         expected_days = int(prefs.days)
         if len(plans) != expected_days:
             raise ValueError(f"菜单天数校验失败：期望 {expected_days} 天，实际 {len(plans)} 天")
@@ -37,7 +40,7 @@ class MenuQualityAgent:
                     for part in ("main", "side", "staple", "soup")
                 ):
                     raise ValueError(f"第{plan.day_index}天{meal_name}没有可用菜品")
-                for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup):
+                for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras):
                     if meal is None:
                         continue
                     if not meal.name.strip() or not meal.ingredients or not meal.steps:
@@ -47,6 +50,24 @@ class MenuQualityAgent:
                         for name, quantity in meal.ingredients.items()
                     ):
                         raise ValueError(f"菜品食材或用量为空：{meal.name}")
+
+                if meal_name != "早餐" and (prefs.meat_count is not None or prefs.vegetable_count is not None):
+                    dishes = [meal for meal in (mealset.main, mealset.side, *mealset.extras) if meal]
+                    meat_count = sum(classifier.classify(meal.name, meal.ingredients, meal.tags).is_protein for meal in dishes)
+                    vegetable_count = sum(classifier.classify(meal.name, meal.ingredients, meal.tags).is_veg for meal in dishes)
+                    if prefs.dish_count is not None and len(dishes) != prefs.dish_count:
+                        raise ValueError(
+                            f"第{plan.day_index}天{meal_name}菜数不符：期望 {prefs.dish_count}，实际 {len(dishes)}"
+                        )
+                    if prefs.meat_count is not None and meat_count != prefs.meat_count:
+                        raise ValueError(
+                            f"第{plan.day_index}天{meal_name}荤菜数不符：期望 {prefs.meat_count}，实际 {meat_count}"
+                        )
+                    if prefs.vegetable_count is not None and vegetable_count != prefs.vegetable_count:
+                        raise ValueError(
+                            f"第{plan.day_index}天{meal_name}素菜数不符：期望 {prefs.vegetable_count}，实际 {vegetable_count}；"
+                            f"菜品分类={[(meal.name, classifier.classify(meal.name, meal.ingredients, meal.tags)) for meal in dishes]}"
+                        )
 
         if not isinstance(shopping, dict) or any(
             not isinstance(name, str) or not name.strip()

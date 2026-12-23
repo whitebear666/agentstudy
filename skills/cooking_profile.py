@@ -194,7 +194,7 @@ def build_recipe_meta(name: str, steps: List[str], tags: dict | None = None) -> 
 
 
 def iter_mealset_meals(mealset: MealSet) -> List[Meal]:
-    return [meal for meal in [mealset.main, mealset.side, mealset.staple, mealset.soup] if meal]
+    return [meal for meal in [mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras] if meal]
 
 
 def _method_text(meal: Meal) -> str:

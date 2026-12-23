@@ -18,6 +18,7 @@ from typing import Dict, List, Optional, Tuple, Callable
 from collections import defaultdict
 
 from skills.price_fetcher import PriceFetcher, PriceInfo
+from skills.ingredient_normalizer import normalize_shopping
 
 
 class ShoppingListOptimizer:
@@ -133,6 +134,7 @@ class ShoppingListOptimizer:
         total_price = 0.0
 
         # 批量获取价格
+        shopping_dict = normalize_shopping(shopping_dict)
         ingredients = list(shopping_dict.keys())
         price_infos = self.price_fetcher.get_prices_batch(
             ingredients,

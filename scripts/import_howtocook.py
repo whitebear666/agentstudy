@@ -15,8 +15,15 @@ import argparse
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools import resolve_project_path
 
 
 def load_existing_recipes(path: Path) -> List[dict]:
@@ -193,12 +200,12 @@ def find_md_files(repo_dir: Path) -> List[Path]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--howtocook-repo", required=True, help="HowToCook 仓库本地路径（你 git clone 下来的目录）")
-    ap.add_argument("--out", default="data/recipes.json", help="输出到你的项目 recipes.json 路径")
+    ap.add_argument("--out", default=str(ROOT / "data" / "recipes.json"), help="输出到你的项目 recipes.json 路径")
     ap.add_argument("--max", type=int, default=0, help="最多导入多少条（0=不限制）")
     args = ap.parse_args()
 
-    repo_dir = Path(args.howtocook_repo).expanduser().resolve()
-    out_path = Path(args.out).expanduser().resolve()
+    repo_dir = resolve_project_path(args.howtocook_repo)
+    out_path = resolve_project_path(args.out)
 
     existing = load_existing_recipes(out_path)
     existing_names = {normalize_name(r.get("name", "")) for r in existing if isinstance(r, dict)}

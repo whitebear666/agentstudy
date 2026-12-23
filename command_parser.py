@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+from typing import Dict, List
 
 from command_schema import Command
 from llm_qwen import get_qwen_client, QwenAPIError
@@ -24,18 +25,34 @@ class CommandParseError(Exception):
     pass
 
 
-def parse_command_with_qwen(user_text: str, retries: int = 1) -> Command:
+def parse_command_with_qwen(
+    user_text: str,
+    retries: int = 1,
+    history: List[Dict[str, str]] | None = None,
+) -> Command:
     try:
         client = get_qwen_client()
     except QwenAPIError as e:
         raise CommandParseError(str(e)) from e
 
     last_err: Exception | None = None
+    safe_history = [
+        {"role": item["role"], "content": item["content"][:500]}
+        for item in (history or [])[-12:]
+        if isinstance(item, dict)
+        and item.get("role") in {"user", "assistant"}
+        and isinstance(item.get("content"), str)
+    ]
+    prompt = (
+        "最近对话历史（仅用于理解本轮指代；以当前输入为准）：\n"
+        f"{json.dumps(safe_history, ensure_ascii=False)}\n"
+        f"当前用户输入：{user_text[:500]}"
+    )
 
     for _ in range(retries + 1):
         try:
             raw = client.generate(
-                prompt=f"用户输入：{user_text}",
+                prompt=prompt,
                 system=COMMAND_PARSE_SYSTEM,
                 temperature=0.0,
             ).strip()

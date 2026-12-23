@@ -31,6 +31,8 @@ jobs:
           python -m venv .venv
           .venv/bin/pip install -r requirements.txt
           .venv/bin/pytest -q
+      - name: MCP stdio subprocess smoke test
+        run: .venv/bin/python scripts/check_mcp_stdio.py
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
       - name: Test frontend account profile handling

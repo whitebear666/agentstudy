@@ -534,8 +534,55 @@ function ExpiringPantryAlert({ items, onGenerate, loading }) {
 }
 
 function PlanningForm({ form, setForm, onGenerate, loading, blacklistedCount, favoriteCount }) {
+  const [weatherCity, setWeatherCity] = useState("");
+  const [weatherLoading, setWeatherLoading] = useState(false);
+  const [weatherMessage, setWeatherMessage] = useState("");
+  const [environmentLoading, setEnvironmentLoading] = useState(false);
+  const [environmentMessage, setEnvironmentMessage] = useState("");
   function update(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
+  }
+
+  async function loadWeather() {
+    if (!weatherCity.trim()) {
+      setWeatherMessage("请先填写城市名称");
+      return;
+    }
+    setWeatherLoading(true);
+    setWeatherMessage("");
+    try {
+      const response = await apiFetch(`${API_BASE}/api/context/weather`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ city: weatherCity.trim() }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.detail || "天气查询失败");
+      update("today_status", {
+        ...form.today_status,
+        weather: result.category,
+        temperature_c: result.temperature_c,
+      });
+      setWeatherMessage(`${result.city} · ${result.condition} · ${result.temperature_c}℃`);
+    } catch (error) {
+      setWeatherMessage(error.message || "天气查询失败");
+    } finally {
+      setWeatherLoading(false);
+    }
+  }
+
+  async function loadMockEnvironment() {
+    setEnvironmentLoading(true);
+    setEnvironmentMessage("");
+    try {
+      const response = await apiFetch(`${API_BASE}/api/context/environment/mock`, { method: "POST" });
+      const result = await readJsonResponse(response);
+      update("today_status", { ...form.today_status, environment: result });
+      setEnvironmentMessage(`模拟值：${result.temperature_c}℃ · 湿度${result.humidity_percent}% · 空气等级${result.air_quality}`);
+    } catch (error) {
+      setEnvironmentMessage(error.message || "模拟环境数据获取失败");
+    } finally {
+      setEnvironmentLoading(false);
+    }
   }
 
   return (
@@ -633,7 +680,20 @@ function PlanningForm({ form, setForm, onGenerate, loading, blacklistedCount, fa
               <option value="any">{T.appetiteAny}</option><option value="light">{T.appetiteLight}</option><option value="hearty">{T.appetiteHearty}</option>
             </select>
           </Field>
+          <Field label="今日天气（可选）">
+            <div className="weather-query-control">
+              <input value={weatherCity} onChange={(e) => setWeatherCity(e.target.value)} maxLength={80} placeholder="手动输入城市，如杭州" />
+              <button type="button" disabled={weatherLoading} onClick={loadWeather}>{weatherLoading ? "查询中" : "查询天气"}</button>
+            </div>
+          </Field>
+          <Field label="室内环境（模拟）">
+            <button type="button" disabled={environmentLoading} onClick={loadMockEnvironment}>
+              {environmentLoading ? "读取中" : "读取模拟环境"}
+            </button>
+          </Field>
         </div>
+        <p className="muted weather-privacy-note">仅在点击查询时把城市名称发送给 Open-Meteo；不读取设备定位，城市不保存到账号。{weatherMessage}</p>
+        {environmentMessage ? <p className="muted weather-privacy-note">{environmentMessage}；数据为模拟示例，不代表实际传感器读数。</p> : null}
       </div>
     </section>
   );
@@ -650,7 +710,7 @@ function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRero
       {menu.map((day) => (
         <article className="meal-card" key={day.day}>
           <div className="meal-card-header">
-            <h3>Day {day.day}</h3>
+            <h3>第 {day.day} 天</h3>
             <button onClick={() => onRerollDay(day.day)}><RefreshCw size={15} /> {T.rerollDay}</button>
           </div>
           {mealTypes.map(([mealType, mealLabel]) => {
@@ -665,7 +725,7 @@ function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRero
                   </div>
                 </div>
                 <div className="menu-dish-grid">
-                  {partTypes.map(([partType, partLabel]) => {
+                  {[...partTypes, ...Object.keys(meal?.parts || {}).filter((key) => key.startsWith("extra_")).map((key, index) => [key, `加菜 ${index + 1}`])].map(([partType, partLabel]) => {
                     const dish = meal?.parts?.[partType];
                     if (!dish) return null;
                     const key = dishKey(day.day, mealType, partType, dish.name);
@@ -687,7 +747,7 @@ function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRero
                         <div className="dish-actions">
                           <button onClick={() => onInspect(dish.name)}><Eye size={15} /> {T.view}</button>
                           <button className={isFixed ? "active" : ""} onClick={() => onToggleFixed(key)}><Pin size={15} /> {isFixed ? T.fixed : T.fix}</button>
-                          <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType)}><RefreshCw size={15} /> {T.replace}</button>
+                          {!partType.startsWith("extra_") && <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType)}><RefreshCw size={15} /> {T.replace}</button>}
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u6e05\u6de1")}><RefreshCw size={15} /> {T.replaceLight}</button>
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u5feb\u624b")}><RefreshCw size={15} /> {T.replaceFast}</button>
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u7d20\u83dc")}><RefreshCw size={15} /> {T.replaceVeg}</button>
@@ -754,6 +814,7 @@ function PlanQualityReport({ report }) {
   return (
     <div className="plan-reasons" aria-label="菜单质量检查">
       <span>规划检查</span>
+      {report.proposal_mode ? <em>{report.proposal_mode}</em> : null}
       <em>{report.planned_days} 天</em>
       <em>{report.shopping_item_count} 项待购</em>
       {report.budget_status ? <em>{report.budget_status}</em> : null}
@@ -859,7 +920,7 @@ function CalendarView({ menu, onInspect, onGenerate, loading }) {
           <div className="calendar-days">
             {menu.map((day) => (
               <button className={activeDay?.day === day.day ? "active" : ""} key={day.day} onClick={() => setSelectedDay(day.day)}>
-                Day {day.day}
+                第 {day.day} 天
               </button>
             ))}
           </div>
@@ -1226,9 +1287,29 @@ function ProfilePage({
   setFavoriteMenus,
   dishFeedback,
   setDishFeedback,
+  authUser,
 }) {
   const profile = { ...initialTasteProfile, ...tasteProfile };
+  const [feedbackSummary, setFeedbackSummary] = useState({ total: 0, by_type: {}, recent: [] });
   const pantryNames = pantryItems.map((item) => item.name).filter(Boolean);
+  useEffect(() => {
+    let current = true;
+    if (!authUser) {
+      setFeedbackSummary({ total: 0, by_type: {}, recent: [] });
+      return () => { current = false; };
+    }
+    apiFetch(`${API_BASE}/api/recipes/feedback/summary`)
+      .then((response) => response.ok ? response.json() : { total: 0, by_type: {}, recent: [] })
+      .then((data) => { if (current) setFeedbackSummary(data); })
+      .catch(() => { if (current) setFeedbackSummary({ total: 0, by_type: {}, recent: [] }); });
+    return () => { current = false; };
+  }, [authUser?.id]);
+  const feedbackTypeNames = { like: "喜欢", expensive: "太贵", spicy: "太辣", trouble: "太麻烦", dislike: "不喜欢" };
+  const feedbackSummaryItems = [
+    `累计反馈 ${feedbackSummary.total} 条`,
+    ...Object.entries(feedbackSummary.by_type || {}).map(([type, count]) => `${feedbackTypeNames[type] || type} ${count} 条`),
+    ...(feedbackSummary.recent || []).slice(0, 5).map((item) => `${item.recipe_name} · ${feedbackTypeNames[item.feedback_type] || item.feedback_type}`),
+  ];
   const preferenceLines = [
     `${T.people}: ${profile.household_size || form.people}`,
     `${T.budget}: ¥${profile.usual_budget || form.budget || "-"}`,
@@ -1302,6 +1383,7 @@ function ProfilePage({
         <ProfileTagGroup title={T.favorite} items={favoriteRecipes} emptyText="收藏菜品后会优先推荐。" onClear={() => setFavoriteRecipes([])} />
         <ProfileTagGroup title={T.blacklist} items={blacklistedRecipes} emptyText="不喜欢的菜会尽量避开。" onClear={() => setBlacklistedRecipes([])} />
         <ProfileTagGroup title={T.dishFeedback} items={dishFeedback.map((item) => `${item.name} · ${item.type}`)} emptyText="在菜品详情里点喜欢/太贵/太辣后会出现在这里。" onClear={() => setDishFeedback([])} />
+        <ProfileTagGroup title="账号反馈统计" items={feedbackSummaryItems} emptyText="登录后留下菜品反馈，这里会显示账号内的汇总和最近记录。" />
         <ProfileTagGroup title={T.commonPantry} items={pantryNames} emptyText="在库存页加入家里常备食材。" />
         <ProfileTagGroup title={T.favoriteMenus} items={favoriteMenus.map((item) => item.title)} emptyText="收藏整份菜单后会显示在这里。" onClear={() => setFavoriteMenus([])} />
       </div>
@@ -1352,7 +1434,7 @@ function CookingModeModal({ recipe, stepIndex, setStepIndex, onClose, onFinish }
   );
 }
 
-function ChatPanel({ messages, input, setInput, onSend, loading }) {
+function ChatPanel({ messages, input, setInput, onSend, loading, modelUsage }) {
   return (
     <section className="panel chat-panel">
       <div className="panel-header">
@@ -1371,6 +1453,18 @@ function ChatPanel({ messages, input, setInput, onSend, loading }) {
           </div>
         ))}
       </div>
+      {modelUsage?.calls > 0 ? (
+        <p className="muted model-usage-note">
+          本次聊天：{modelUsage.calls} 次模型请求，{modelUsage.total_tokens} token
+          （{modelUsage.source === "provider" ? "服务商用量" : "估算用量"} / 预算 {modelUsage.budget_tokens}）
+          {Number.isFinite(modelUsage.estimated_cost_usd)
+            ? modelUsage.estimated_cost_usd > 0 && modelUsage.estimated_cost_usd < 0.000001
+              ? " / 费用低于 $0.000001"
+              : ` / 约 $${modelUsage.estimated_cost_usd.toFixed(6)}`
+            : ""}
+          {modelUsage.budget_exceeded ? "，已停止后续模型调用" : ""}
+        </p>
+      ) : null}
 
       <div className="quick-prompts">
         {quickPrompts.map((prompt) => (
@@ -2034,6 +2128,15 @@ function App() {
   function markEaten(name) {
     setRecentEaten((prev) => [name, ...prev.filter((item) => item !== name)].slice(0, 30));
     setNotice({ type: "success", message: `\u5df2\u8bb0\u5f55\u300c${name}\u300d\uff0c\u4e0b\u6b21\u4f1a\u51cf\u5c11\u91cd\u590d\u63a8\u8350\u3002` });
+    apiFetch(`${API_BASE}/api/recipes/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ recipe_name: name, feedback_type: "ate" }),
+    }).then((response) => {
+      if (!response.ok) throw new Error("feedback sync failed");
+    }).catch(() => {
+      setNotice({ type: "error", message: "\u672c\u5730\u5df2\u8bb0\u5f55\uff0c\u4f46\u672a\u80fd\u540c\u6b65\u5230\u8d26\u53f7\u3002\u4e0b\u6b21\u751f\u6210\u65f6\u8bf7\u91cd\u8bd5\u3002" });
+    });
   }
 
   function feedbackAvoid(name) {
@@ -2471,13 +2574,14 @@ function App() {
           setFavoriteMenus={setFavoriteMenus}
           dishFeedback={dishFeedback}
           setDishFeedback={setDishFeedback}
+          authUser={authUser}
         />
         <ModelSettings />
         </>
       )}
 
       {activeView === "chat" && (
-        <ChatPanel messages={messages} input={input} setInput={setInput} onSend={onSend} loading={loading} />
+        <ChatPanel messages={messages} input={input} setInput={setInput} onSend={onSend} loading={loading} modelUsage={artifacts.modelUsage} />
       )}
 
       <MenuDetailModal item={detailItem} onClose={() => setDetailItem(null)} onRestore={restoreMenuHistory} />

@@ -14,20 +14,28 @@ from __future__ import annotations
 import os
 
 import api_server
+import agent as agent_module
 import database
 import pytest
 from fastapi.testclient import TestClient
+from skills.price_fetcher import PriceFetcher
 
 
 def _isolate_outputs(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(api_server, "ROOT", tmp_path)
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "data" / "price_cache.json"))
+    monkeypatch.setattr(api_server, "_default_controller", api_server.AgentController())
+    monkeypatch.setattr(api_server._default_controller, "output_dir", tmp_path / "output")
+    monkeypatch.setattr(api_server._default_controller.agent, "output_dir", tmp_path / "output")
+    monkeypatch.setattr(agent_module, "ROOT", tmp_path)
+    monkeypatch.setattr("tools.ROOT", tmp_path)
     monkeypatch.setattr(api_server, "OUTPUT_DIR", tmp_path / "output")
     monkeypatch.setattr(api_server, "DATA_DIR", tmp_path / "data")
     monkeypatch.setattr(api_server.database, "DB_PATH", tmp_path / "instance" / "test.db")
     api_server._controllers.clear()
     api_server.database.initialize_database()
-    os.makedirs("data", exist_ok=True)
-    os.makedirs("output", exist_ok=True)
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "output").mkdir(parents=True, exist_ok=True)
 
 
 def test_recipe_shopping_supports_exact_and_fuzzy_names():
@@ -103,6 +111,24 @@ def test_generate_endpoint_persists_dish_shape(tmp_path, monkeypatch):
     assert isinstance(quality_report["budget_suggestions"], list)
 
 
+def test_account_controller_restores_saved_session_after_restart(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    user = database.create_user("restore@example.test", "hashed-password")
+    database.save_agent_session(user["id"], {
+        "people": 5, "days": 2, "cuisine": "清淡", "avoid": ["香菜"],
+    }, ["people", "days", "cuisine", "avoid"])
+    token = api_server._active_user_id.set(user["id"])
+    try:
+        api_server._controllers.clear()
+        restored = api_server.controller.state
+        assert restored.prefs.people == 5
+        assert restored.prefs.days == 2
+        assert restored.prefs.cuisine == "清淡"
+        assert restored.prefs.avoid == ["香菜"]
+        assert restored.confirmed_fields == {"people", "days", "cuisine", "avoid"}
+        assert restored.history == []
+    finally:
+        api_server._active_user_id.reset(token)
 def test_replace_endpoint_updates_structured_menu(tmp_path, monkeypatch):
     _isolate_outputs(tmp_path, monkeypatch)
 
@@ -222,13 +248,31 @@ def test_remove_endpoint_updates_menu_and_shopping(tmp_path, monkeypatch):
             vegetable_count=2,
         )
     )
+    dinner_before = api_server._find_mealset(1, "dinner")
+    part_type = next(key for key in ("side", "main", "staple", "soup") if getattr(dinner_before, key))
     response = api_server.remove_menu_meal(
-        api_server.RemoveMealRequest(day=1, meal_type="dinner", part_type="side")
+        api_server.RemoveMealRequest(day=1, meal_type="dinner", part_type=part_type)
     )
 
     dinner = response["artifacts"]["menu"][0]["meals"]["dinner"]
-    assert dinner["parts"]["side"] is None
+    assert dinner["parts"][part_type] is None
     assert response["artifacts"]["shoppingList"] is not None
+    assert "已删除" in response["reply"]
+
+
+def test_remove_extra_endpoint_updates_menu(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    api_server.generate(api_server.GenerateRequest(
+        people=2, days=1, budget=120, cuisine="家常", avoid=[], dish_count=5,
+        meat_count=2, vegetable_count=3,
+    ))
+    mealset = api_server._find_mealset(1, "dinner")
+    mealset.extras.append(api_server.Meal("测试加菜", {"青菜": "200 克"}, ["清炒"]))
+    extra_part = f"extra_{len(mealset.extras)}"
+    response = api_server.remove_menu_meal(
+        api_server.RemoveMealRequest(day=1, meal_type="dinner", part_type=extra_part)
+    )
+    assert "测试加菜" not in str(response["artifacts"]["menu"])
     assert "已删除" in response["reply"]
 
 
@@ -646,6 +690,37 @@ def test_change_password_rotates_all_account_sessions(tmp_path, monkeypatch):
         }).status_code == 200
 
 
+def test_logout_discards_in_memory_chat_history_but_restores_saved_preferences(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    with TestClient(api_server.app) as client:
+        assert client.post("/api/auth/register", json={
+            "email": "logout-memory@example.test", "password": "logout-memory-password",
+        }).status_code == 200
+        assert client.get("/api/state").status_code == 200
+        user = database.get_session_user(client.cookies.get("meal_session"))
+        first_controller = api_server._controllers[user["id"]]
+        first_controller.state.history = [
+            {"role": "user", "content": "只留在内存的聊天内容"},
+            {"role": "assistant", "content": "临时回复"},
+        ]
+        first_controller.state.prefs.people = 4
+        database.save_agent_session(
+            user["id"], vars(first_controller.state.prefs), list(first_controller.state.confirmed_fields),
+        )
+
+        assert client.post("/api/auth/logout").status_code == 200
+        assert user["id"] not in api_server._controllers
+        assert client.post("/api/auth/login", json={
+            "email": "logout-memory@example.test", "password": "logout-memory-password",
+        }).status_code == 200
+        assert client.get("/api/state").status_code == 200
+
+        restored = api_server._controllers[user["id"]]
+        assert restored is not first_controller
+        assert restored.state.history == []
+        assert restored.state.prefs.people == 4
+
+
 def test_http_auth_and_pantry_are_isolated_between_accounts(tmp_path, monkeypatch):
     _isolate_outputs(tmp_path, monkeypatch)
     with TestClient(api_server.app) as first, TestClient(api_server.app) as second:
@@ -782,19 +857,27 @@ def test_menu_history_and_feedback_are_persisted_per_account(tmp_path, monkeypat
         second.post("/api/auth/register", json={"email": "history-b@example.test", "password": "history-password-b"})
         first_user = database.get_session_user(first.cookies.get("meal_session"))
         database.add_menu_history(first_user["id"], "一日菜单", {"menu": [{"title": "晚餐"}]})
+        database.add_agent_run(first_user["id"], "menu_generation", [{"node": "quality_check", "status": "ok", "duration_ms": 1}])
 
         assert first.get("/api/menu/history").json()["items"][0]["title"] == "一日菜单"
         assert second.get("/api/menu/history").json()["items"] == []
+        assert first.get("/api/agent/runs").json()["items"][0]["trace"][0]["node"] == "quality_check"
+        assert second.get("/api/agent/runs").json()["items"] == []
         assert first.post(
             "/api/recipes/feedback",
             json={"recipe_name": "清炒西兰花", "feedback_type": "like"},
         ).status_code == 200
+        assert first.get("/api/recipes/feedback/summary").json()["by_type"] == {"like": 1}
+        assert second.get("/api/recipes/feedback/summary").json()["total"] == 0
         first_user = database.get_session_user(first.cookies.get("meal_session"))
         assert database.recipe_feedback_preferences(first_user["id"])["favorites"] == ["清炒西兰花"]
         first.post(
             "/api/recipes/feedback",
             json={"recipe_name": "清炒西兰花", "feedback_type": "trouble"},
         )
+        summary = first.get("/api/recipes/feedback/summary").json()
+        assert summary["by_type"] == {"like": 1, "trouble": 1}
+        assert summary["recent"][0]["feedback_type"] == "trouble"
         assert database.recipe_feedback_preferences(first_user["id"])["avoid"] == ["清炒西兰花"]
         assert second.post(
             "/api/recipes/feedback",
@@ -810,6 +893,96 @@ def test_menu_history_and_feedback_are_persisted_per_account(tmp_path, monkeypat
         assert exported["feedback"][0]["recipe_name"] == "清炒西兰花"
         assert exported["custom_recipes"][0]["name"] == "我家的番茄豆腐"
         assert second.get("/api/account/export").json()["custom_recipes"] == []
+
+
+def test_weather_endpoint_requires_login_and_never_persists_city(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    monkeypatch.setattr(api_server, "get_current_weather", lambda city: {
+        "city": city, "temperature_c": 8, "category": "rain", "condition": "有雨",
+    })
+    with TestClient(api_server.app) as client:
+        assert client.post("/api/context/weather", json={"city": "杭州"}).status_code == 401
+        client.post("/api/auth/register", json={"email": "weather@example.test", "password": "weather-password"})
+        result = client.post("/api/context/weather", json={"city": "杭州"})
+        assert result.status_code == 200
+        assert result.json()["category"] == "rain"
+        profile = client.get("/api/profile").json()["profile"]
+        assert "杭州" not in str(profile)
+
+
+def test_mock_environment_endpoint_is_authenticated_and_not_persisted(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    sample = {
+        "temperature_c": 28.0, "humidity_percent": 72.0,
+        "air_quality": "moderate", "source": "mock",
+    }
+    monkeypatch.setattr(api_server, "get_mock_environment", lambda: sample)
+    with TestClient(api_server.app) as client:
+        assert client.post("/api/context/environment/mock").status_code == 401
+        client.post("/api/auth/register", json={
+            "email": "environment@example.test", "password": "environment-password",
+        })
+        response = client.post("/api/context/environment/mock")
+        assert response.status_code == 200
+        assert response.json() == sample
+        assert "environment" not in client.get("/api/profile").json()["profile"]
+        assert api_server.GenerateRequest(today_status={"environment": sample}).today_status.environment.source == "mock"
+        api_server._default_controller.state.prefs.today_status = {
+            "energy": "normal", "time_limit": 45, "appetite": "any", "environment": sample,
+        }
+        reasons = api_server._plan_reasons()
+        assert any("本次模拟环境上下文" in reason for reason in reasons)
+        assert not any("28.0" in reason or "72.0" in reason for reason in reasons)
+        invalid = client.post("/api/generate", json={
+            "today_status": {"environment": {**sample, "humidity_percent": 101}},
+        })
+        assert invalid.status_code == 422
+
+
+def test_chat_routes_explicit_recipe_question_to_local_recipe_details(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    with TestClient(api_server.app) as client:
+        assert client.post("/api/auth/register", json={
+            "email": "recipe-question@example.test", "password": "recipe-question-password",
+        }).status_code == 200
+        recipe = client.get("/api/recipes").json()["recipes"][0]
+        response = client.post("/api/chat", json={"message": f"{recipe['name']}怎么做？"})
+        assert response.status_code == 200
+        assert recipe["name"] in response.json()["reply"]
+        assert "食材" in response.json()["reply"]
+        assert "做法" in response.json()["reply"]
+        assert response.json()["artifacts"]["modelUsage"]["source"] == "none"
+
+
+def test_chat_exposes_aggregated_provider_usage_without_prompt_content(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"choices":[{"message":{"content":"ok"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}'
+
+    monkeypatch.setattr(api_server.llm_qwen.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+    monkeypatch.setenv("MODEL_REQUEST_TOKEN_BUDGET", "512")
+    client_model = api_server.llm_qwen.OpenAICompatibleClient("secret", "model", "https://provider.test/chat/completions")
+    monkeypatch.setattr(api_server.AgentController, "_handle_user_message", lambda _self, text: client_model.generate(text))
+    with TestClient(api_server.app) as client:
+        client.post("/api/auth/register", json={"email": "usage@example.test", "password": "usage-password"})
+        result = client.post("/api/chat", json={"message": "private question"}).json()
+        usage = result["artifacts"]["modelUsage"]
+        assert usage == {
+                "calls": 1, "input_tokens": 10, "output_tokens": 2, "total_tokens": 12,
+                "models": ["model"], "providers": ["provider.test"], "source": "provider",
+            "budget_tokens": 512, "budget_exceeded": False,
+            "elapsed_seconds": usage["elapsed_seconds"], "time_budget_seconds": 120.0,
+            "time_budget_exceeded": False,
+        }
+        assert "private question" not in str(usage)
 
 
 def test_latest_negative_feedback_overrides_stale_favorite_during_generation(tmp_path, monkeypatch):
@@ -836,6 +1009,59 @@ def test_latest_negative_feedback_overrides_stale_favorite_during_generation(tmp
     prefs = response.json()["artifacts"]["prefs"]
     assert recipe_name not in (prefs["favorite_recipes"] or [])
     assert recipe_name in prefs["feedback_avoid_recipes"]
+
+
+def test_generate_uses_recent_eaten_feedback_from_current_account(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    captured = {}
+
+    def fake_generate(self, pantry_data=None):
+        captured["recent"] = self.state.prefs.recent_recipes
+        return "done"
+
+    monkeypatch.setattr(api_server.AgentController, "generate", fake_generate)
+    with TestClient(api_server.app) as client:
+        client.post("/api/auth/register", json={
+            "email": "recent-eaten@example.test", "password": "recent-eaten-password",
+        })
+        assert client.post("/api/recipes/feedback", json={
+            "recipe_name": "清蒸鱼", "feedback_type": "ate",
+        }).status_code == 200
+        assert client.post("/api/recipes/feedback", json={
+            "recipe_name": "红烧肉", "feedback_type": "skipped",
+        }).status_code == 200
+        request = client.post("/api/generate", json={
+            "people": 2, "days": 1, "recent_recipes": ["过期的本地旧记录"],
+        })
+    assert request.status_code == 200
+    assert captured["recent"] == ["清蒸鱼"]
+
+
+def test_failed_menu_generation_persists_only_safe_trace_for_owner(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+
+    def fail_with_trace(self, pantry_data=None):
+        self.agent.last_execution_trace = [{
+            "node": "quality_check", "status": "error", "duration_ms": 4.2,
+            "error_type": "ValueError", "error_message": "private recipe and preferences",
+        }]
+        raise ValueError("private recipe and preferences")
+
+    monkeypatch.setattr(api_server.AgentController, "generate", fail_with_trace)
+    with TestClient(api_server.app, raise_server_exceptions=False) as client:
+        client.post("/api/auth/register", json={
+            "email": "failed-run@example.test", "password": "failed-run-password",
+        })
+        user = database.get_session_user(client.cookies.get("meal_session"))
+        response = client.post("/api/generate", json={"people": 2, "days": 1})
+        assert response.status_code == 500
+        first = database.list_agent_runs(user["id"])
+        assert first[0]["run_type"] == "menu_generation_failed"
+        assert first[0]["trace"] == [{
+            "node": "quality_check", "status": "error", "duration_ms": 4.2,
+            "error_type": "ValueError",
+        }]
+        assert "private recipe" not in str(first)
 
 
 def test_generate_deducts_pantry_items_from_shopping_list(tmp_path, monkeypatch):

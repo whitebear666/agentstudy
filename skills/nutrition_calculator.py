@@ -18,6 +18,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 from collections import defaultdict
+from tools import ROOT
 
 from models import Meal, MealSet, DayPlan
 
@@ -65,7 +66,7 @@ class NutritionCalculator:
     - 推荐是否替换菜品
     """
 
-    NUTRITION_DB_FILE = "data/nutrition_db.json"
+    NUTRITION_DB_FILE = str(ROOT / "data" / "nutrition_db.json")
 
     # 健康目标配置
     GOAL_CONFIG = {
@@ -113,12 +114,32 @@ class NutritionCalculator:
     def _parse_quantity(self, qty_str: str) -> Tuple[float, str]:
         """解析数量字符串，返回 (数值, 单位)"""
         qty_str = qty_str.strip()
-        match = re.match(r'(\d+(?:\.\d+)?)\s*(\D*)', qty_str)
+        match = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([^\d]*)', qty_str)
         if match:
             num = float(match.group(1))
-            unit = match.group(2).strip() or "个"
+            unit = match.group(2).strip() or "未知"
             return (num, unit)
-        return (1, "份")
+        return (0, "未知")
+
+    @staticmethod
+    def _quantity_ratio(data: Dict, quantity: float, unit: str) -> Optional[float]:
+        """Return multiplier for database nutrient basis, or None if units are unknown."""
+        unit_weight = data.get("unit_weight")
+        if not isinstance(unit_weight, (int, float)) or unit_weight <= 0:
+            return None
+        if unit in {"g", "克"}:
+            return quantity / unit_weight
+        if unit in {"kg", "公斤"}:
+            return quantity * 1000 / unit_weight
+        if unit in {"斤"}:
+            return quantity * 500 / unit_weight
+        if unit in {"两"}:
+            return quantity * 50 / unit_weight
+        if unit in {"ml", "毫升"} and data.get("unit") in {"ml", "毫升"}:
+            return quantity / unit_weight
+        if unit in {"个", "只", "根", "片", "瓣", "颗"}:
+            return quantity * unit_weight / 100
+        return None
 
     def _find_nutrition_entry(self, name: str) -> Optional[Tuple[str, Dict]]:
         """Match exact or unambiguous ingredient names; never guess among aliases."""
@@ -143,16 +164,9 @@ class NutritionCalculator:
         entry = self._find_nutrition_entry(name)
         if entry:
             _, data = entry
-            unit_weight = data.get("unit_weight", 100)
-
-            if unit in ["g", "克"]:
-                ratio = quantity / unit_weight
-            elif unit in ["kg", "公斤"]:
-                ratio = (quantity * 1000) / unit_weight
-            elif unit in ["个", "只"]:
-                ratio = quantity * unit_weight / 100
-            else:
-                ratio = 1
+            ratio = self._quantity_ratio(data, quantity, unit)
+            if ratio is None:
+                return NutritionInfo()
 
             return NutritionInfo(
                 calories=data.get("calories", 0) * ratio,
@@ -168,11 +182,13 @@ class NutritionCalculator:
         """列出营养数据库无法匹配的食材，避免把缺失数据误当成零营养。"""
         unknown = []
         for mealset in (day_plan.breakfast, day_plan.lunch, day_plan.dinner):
-            for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup):
+            for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras):
                 if meal is None:
                     continue
                 for name in meal.ingredients:
-                    if self._find_nutrition_entry(name) is None:
+                    quantity, unit = self._parse_quantity(meal.ingredients[name])
+                    entry = self._find_nutrition_entry(name)
+                    if entry is None or self._quantity_ratio(entry[1], quantity, unit) is None:
                         unknown.append(name)
         return list(dict.fromkeys(unknown))
 
@@ -193,6 +209,7 @@ class NutritionCalculator:
         side_nut = self.calculate_meal_nutrition(mealset.side) if mealset.side else None
         staple_nut = self.calculate_meal_nutrition(mealset.staple) if mealset.staple else None
         soup_nut = self.calculate_meal_nutrition(mealset.soup) if mealset.soup else None
+        extras_nutrition = [self.calculate_meal_nutrition(meal) for meal in mealset.extras]
 
         total = main_nut
         if side_nut:
@@ -201,6 +218,8 @@ class NutritionCalculator:
             total += staple_nut
         if soup_nut:
             total += soup_nut
+        for extra_nutrition in extras_nutrition:
+            total += extra_nutrition
 
         return MealNutrition(
             total=total,

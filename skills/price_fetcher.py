@@ -13,9 +13,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta
 from typing import Dict, Optional, List, Tuple, Callable
 from dataclasses import dataclass, asdict
+from tools import ROOT
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -35,7 +39,7 @@ class PriceFetcher:
     后续可升级为真实爬虫
     """
 
-    CACHE_FILE = "data/price_cache.json"
+    CACHE_FILE = str(ROOT / "data" / "price_cache.json")
     CACHE_EXPIRE_HOURS = 168  # 7天
 
     # 模拟价格数据（元/单位）
@@ -88,8 +92,8 @@ class PriceFetcher:
         try:
             with open(self.CACHE_FILE, 'w', encoding='utf-8') as f:
                 json.dump(self.cache, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            print(f"保存缓存失败: {e}")
+        except Exception:
+            logger.exception('{"event":"price_cache_save_failed"}')
 
     def _get_mock_price(self, name: str) -> Tuple[float, str]:
         """获取模拟价格"""

@@ -16,10 +16,12 @@
 from __future__ import annotations
 
 import random
+import re
+from datetime import date, timedelta
 from typing import Any, Dict, List, Tuple, Optional
 
 from models import UserPrefs, Meal, DayPlan, MealSet
-from tools import ReadJsonTool, WriteJsonTool, WriteTextTool
+from tools import ROOT, ReadJsonTool, WriteJsonTool, WriteTextTool
 from skills.meal_composer import MealComposerSkill, CandidateMeal
 from skills.cooking_profile import build_mealset_timeline, build_recipe_meta, mealset_total_time, stars
 from skills.recipe_quality import clean_recipe_object, pantry_expiry_priority, pantry_match_score
@@ -53,6 +55,29 @@ def _tag_list(tags: dict, key: str) -> List[str]:
 def _tag_str(tags: dict, key: str) -> str:
     v = tags.get(key)
     return str(v) if isinstance(v, str) else ""
+
+
+_SHOPPING_QUANTITY = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(g|克|kg|千克|ml|毫升|L|升|个|只|根|瓣|片|块|颗)\s*$", re.IGNORECASE)
+
+
+def _parse_shopping_quantity(value: str) -> Optional[Tuple[float, str]]:
+    match = _SHOPPING_QUANTITY.fullmatch(str(value))
+    if not match:
+        return None
+    return float(match.group(1)), match.group(2).lower()
+
+
+def _format_shopping_quantity(amount: float, unit: str) -> str:
+    display = f"{amount:g}"
+    return f"{display}{unit}"
+
+
+def _scale_ingredient_quantity(value: str, people: int, base_servings: Optional[int]) -> str:
+    parsed = _parse_shopping_quantity(value)
+    if parsed is None or base_servings is None:
+        return f"数据不足（原菜谱：{value}）"
+    amount, unit = parsed
+    return _format_shopping_quantity(amount * max(1, people) / base_servings, unit)
 
 
 def _is_valid_ingredient_name(name: str) -> bool:
@@ -131,7 +156,7 @@ def _is_recipe_meta_step(text: str) -> bool:
 
 class GroceryMealAgent:
     def __init__(self, seed: int | None = None):
-        self.output_dir = "output"
+        self.output_dir = str(ROOT / "output")
         self.read_json = ReadJsonTool()
         self.write_json = WriteJsonTool()
         self.write_text = WriteTextTool()
@@ -140,10 +165,11 @@ class GroceryMealAgent:
 
         self.recipe_db: List[Meal] = []
         self.recipe_meta: Dict[str, dict] = {}
+        self.last_schedule_notes: List[str] = []
 
         self._load_recipes_with_fallback(
-            primary_path="data/recipes_tagged.json",
-            fallback_path="data/recipes.json",
+            primary_path=str(ROOT / "data" / "recipes_tagged.json"),
+            fallback_path=str(ROOT / "data" / "recipes.json"),
         )
 
         self.composer = MealComposerSkill()
@@ -211,7 +237,9 @@ class GroceryMealAgent:
 
             nm = name.strip()
             tags = _get_tags(cleaned)
-            meals.append(Meal(name=nm, ingredients=ing2, steps=steps2, meta=build_recipe_meta(nm, steps2, tags)))
+            raw_servings = cleaned.get("base_servings", tags.get("base_servings"))
+            servings = raw_servings if isinstance(raw_servings, int) and 1 <= raw_servings <= 20 else None
+            meals.append(Meal(name=nm, ingredients=ing2, steps=steps2, meta=build_recipe_meta(nm, steps2, tags), tags=tags, base_servings=servings))
             meta[nm] = tags
 
         return meals, meta
@@ -291,11 +319,16 @@ class GroceryMealAgent:
         if not recent_terms and not disliked_terms:
             return meals
 
+        if recent_terms:
+            remaining = [
+                meal for meal in meals
+                if not any(term == meal.name or term in meal.name or meal.name in term for term in recent_terms)
+            ]
+            if remaining:
+                meals = remaining
+
         def penalty(meal: Meal) -> int:
             value = 0
-            for term in recent_terms:
-                if term == meal.name or term in meal.name or meal.name in term:
-                    value += 6
             for term in disliked_terms:
                 if term == meal.name or term in meal.name or meal.name in term:
                     value += 12
@@ -342,6 +375,9 @@ class GroceryMealAgent:
         energy = str(status.get("energy", "normal"))
         time_limit = int(status.get("time_limit", 0) or 0)
         appetite = str(status.get("appetite", ""))
+        weather = str(status.get("weather", ""))
+        temperature = status.get("temperature_c")
+        environment = status.get("environment") if isinstance(status.get("environment"), dict) else {}
 
         def score(meal: Meal) -> int:
             value = 0
@@ -358,6 +394,25 @@ class GroceryMealAgent:
                 value += 3
             if appetite == "hearty" and any(word in meal.name for word in ("炖", "红烧", "肉", "鱼", "鸡")):
                 value += 2
+            if (weather in {"rain", "snow", "storm"} or (isinstance(temperature, (int, float)) and temperature <= 10)) and any(
+                word in meal.name for word in ("汤", "粥", "炖", "煲")
+            ):
+                value += 2
+            if isinstance(temperature, (int, float)) and temperature >= 30 and any(
+                word in meal.name for word in ("凉拌", "沙拉", "蒸", "白灼")
+            ):
+                value += 2
+            room_temperature = environment.get("temperature_c")
+            humidity = environment.get("humidity_percent")
+            if ((isinstance(room_temperature, (int, float)) and room_temperature >= 28)
+                    or (isinstance(humidity, (int, float)) and humidity >= 75)):
+                if any(word in meal.name for word in ("凉拌", "沙拉", "蒸", "白灼", "青菜")):
+                    value += 2
+            if environment.get("air_quality") == "poor":
+                if any(word in meal.name for word in ("蒸", "煮", "炖", "汤")):
+                    value += 3
+                if any(word in meal.name for word in ("煎", "炸", "烧烤", "爆炒")):
+                    value -= 3
             return value
 
         return sorted(meals, key=score, reverse=True)
@@ -374,6 +429,30 @@ class GroceryMealAgent:
 
     def _as_candidates(self, meals: List[Meal]) -> List[CandidateMeal]:
         return [CandidateMeal(meal=m, tags=self.recipe_meta.get(m.name, {})) for m in meals]
+
+    @staticmethod
+    def _rank_candidate_pool(meals: List[Meal], ranked_names: List[str]) -> List[Meal]:
+        if not ranked_names:
+            return meals
+        rank = {name: index for index, name in enumerate(ranked_names)}
+        return sorted(meals, key=lambda meal: rank.get(meal.name, len(rank)))
+
+    @staticmethod
+    def _weekday_dinner_candidates(candidates: List[CandidateMeal]) -> List[CandidateMeal]:
+        quick = [
+            candidate for candidate in candidates
+            if candidate.meal.meta.cook_time_minutes is not None
+            and 0 < candidate.meal.meta.cook_time_minutes <= 20
+        ]
+        return quick or candidates
+
+    @staticmethod
+    def _dinner_candidates_for_date(
+        dinner_date: date,
+        weekday_candidates: List[CandidateMeal],
+        regular_candidates: List[CandidateMeal],
+    ) -> List[CandidateMeal]:
+        return weekday_candidates if dinner_date.weekday() < 5 else regular_candidates
 
     def _meal_shape(self, prefs: UserPrefs, meal_type: str) -> Dict[str, bool]:
         """把用户的一餐几道菜、几荤几素偏好映射到现有 MealSet 槽位。"""
@@ -402,14 +481,25 @@ class GroceryMealAgent:
         elif dish_count == 2:
             want_soup = False
 
+        if meat_count is not None or vegetable_count is not None:
+            want_soup = False
+
+        occupied_dishes = 1 + int(want_side) + int(want_soup)
         return {
             "want_side": want_side,
             "want_soup": want_soup,
             "want_staple": want_staple,
             "prefer_protein": prefer_protein,
+            "extra_count": max(0, dish_count - occupied_dishes),
+            "target_meat_count": meat_count,
+            "target_vegetable_count": vegetable_count,
         }
 
-    def plan(self, prefs: UserPrefs, fridge_path: str = "data/fridge.json", pantry_data=None) -> Tuple[List[DayPlan], Dict[str, str]]:
+    def plan(
+        self, prefs: UserPrefs, fridge_path: str | None = None, pantry_data=None,
+        retry_index: int = 0, candidate_rankings: Optional[Dict[str, List[str]]] = None,
+    ) -> Tuple[List[DayPlan], Dict[str, str]]:
+        fridge_path = fridge_path or str(ROOT / "data" / "fridge.json")
         fridge = {}
         pantry = {}
         try:
@@ -420,7 +510,7 @@ class GroceryMealAgent:
             pantry = pantry_data
         else:
             try:
-                pantry = self.read_json.run("data/pantry.json")
+                pantry = self.read_json.run(str(ROOT / "data" / "pantry.json"))
             except Exception:
                 pantry = {}
 
@@ -477,10 +567,31 @@ class GroceryMealAgent:
         lunch_pool = self._pool(meals_lunch, "dinner")  # lunch 也用"正餐"标签池
         dinner_pool = self._pool(meals_dinner, "dinner")
 
+        for pool_name, pool in (("breakfast", breakfast_pool), ("lunch", lunch_pool), ("dinner", dinner_pool)):
+            ranked_names = (candidate_rankings or {}).get(pool_name, [])
+            if ranked_names:
+                pool[:] = self._rank_candidate_pool(pool, ranked_names)
+
         # 取前 N 做候选，既贴近偏好又保多样性
-        bf_candidates = self._as_candidates(breakfast_pool[: min(len(breakfast_pool), 260)])
-        lunch_candidates = self._as_candidates(lunch_pool[: min(len(lunch_pool), 520)])
-        dinner_candidates = self._as_candidates(dinner_pool[: min(len(dinner_pool), 520)])
+        def candidate_window(pool, limit):
+            offset = min(max(0, retry_index) * 40, max(0, len(pool) - 1))
+            return self._as_candidates(pool[offset:offset + limit])
+
+        bf_candidates = candidate_window(breakfast_pool, 260)
+        lunch_candidates = candidate_window(lunch_pool, 520)
+        dinner_candidates = candidate_window(dinner_pool, 520)
+        weekday_dinner_candidates = self._weekday_dinner_candidates(dinner_candidates)
+        self.last_schedule_notes = []
+        planning_start = date.today()
+        has_weekday = any((planning_start + timedelta(days=i)).weekday() < 5 for i in range(prefs.days))
+        if has_weekday:
+            self.last_schedule_notes.append("工作日晚餐优先限于20分钟内，周末放宽")
+        if has_weekday and not any(
+            candidate.meal.meta.cook_time_minutes is not None
+            and 0 < candidate.meal.meta.cook_time_minutes <= 20
+            for candidate in dinner_candidates
+        ):
+            self.last_schedule_notes.append("没有标注为20分钟内的晚餐菜品，工作日晚餐已回退完整候选池")
 
         day_plans: List[DayPlan] = []
         used_names: set[str] = set()
@@ -504,9 +615,13 @@ class GroceryMealAgent:
                 **lunch_shape,
             )
 
+            dinner_date = planning_start + timedelta(days=i)
+            dinner_pool_for_day = self._dinner_candidates_for_date(
+                dinner_date, weekday_dinner_candidates, dinner_candidates
+            )
             dinner = self.composer.compose_mealset(
                 prefs=prefs,
-                candidates=dinner_candidates,
+                candidates=dinner_pool_for_day,
                 used_names=used_names,
                 **dinner_shape,
             )
@@ -522,7 +637,7 @@ class GroceryMealAgent:
             have_all = []
 
         def add_mealset(ms: MealSet) -> None:
-            for meal in [ms.main, ms.side, ms.staple, ms.soup]:
+            for meal in [ms.main, ms.side, ms.staple, ms.soup, *ms.extras]:
                 if not meal:
                     continue
                 for k, v in meal.ingredients.items():
@@ -530,7 +645,18 @@ class GroceryMealAgent:
                         continue
                     if not _is_valid_ingredient_name(k):
                         continue
-                    need[k] = "适量/按需"
+                    quantity = _scale_ingredient_quantity(v, prefs.people, meal.base_servings)
+                    if k not in need:
+                        need[k] = quantity
+                    elif need[k].startswith("数据不足") or quantity.startswith("数据不足"):
+                        need[k] = f"数据不足（含糊用量：{v}）"
+                    else:
+                        previous = _parse_shopping_quantity(need[k])
+                        current = _parse_shopping_quantity(quantity)
+                        if previous and current and previous[1] == current[1]:
+                            need[k] = _format_shopping_quantity(previous[0] + current[0], previous[1])
+                        else:
+                            need[k] = f"数据不足（单位不一致：{need[k]}；{quantity}）"
 
         for dp in day_plans:
             add_mealset(dp.breakfast)
@@ -578,7 +704,9 @@ class GroceryMealAgent:
                         lines.append(f"  - T+{item.offset_minutes} 分钟：{item.title}")
                 lines.append("")
 
-            for part_name, meal in [("主菜", ms.main), ("配菜", ms.side), ("主食", ms.staple), ("汤", ms.soup)]:
+            parts = [("主菜", ms.main), ("配菜", ms.side), ("主食", ms.staple), ("汤", ms.soup)]
+            parts.extend((f"加菜{index + 1}", meal) for index, meal in enumerate(ms.extras))
+            for part_name, meal in parts:
                 if not meal:
                     continue
                 lines.append(f"#### {part_name}：{meal.name}")
@@ -653,7 +781,7 @@ class GroceryMealAgent:
 
     def run(
         self, prefs: UserPrefs, save_output: bool = True, pantry_data=None,
-        shopping_optimizer=None, budget_enforcer=None,
+        shopping_optimizer=None, budget_enforcer=None, enable_llm_proposal=None,
     ) -> Tuple[List[DayPlan], Dict[str, str]]:
         """
         执行菜单规划。
@@ -681,6 +809,7 @@ class GroceryMealAgent:
             pantry_data=pantry_data,
             shopping_optimizer=shopping_optimizer,
             budget_enforcer=budget_enforcer,
+            enable_llm_proposal=enable_llm_proposal,
         )
 
     def _persist_output(self, prefs: UserPrefs, plans: List[DayPlan], shopping: Dict[str, str]) -> None:

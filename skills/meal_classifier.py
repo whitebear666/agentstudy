@@ -51,8 +51,14 @@ class MealClassifierSkill:
         is_staple = any(k in n for k in self.STAPLE_NAME_KW) or any(any(k in ing for k in ["米", "面"]) for ing in ing_names)
         is_soup = bool(tags.get("is_soup")) or any(k in n for k in self.SOUP_NAME_KW)
 
-        is_protein = any(any(k in ing for k in self.PROTEIN_ING_KW) for ing in ing_names)
-        is_veg = any(any(k in ing for k in self.VEG_ING_KW) for ing in ing_names)
+        is_protein = tags.get("protein_level") == "high" or any(
+            any(k in ing for k in self.PROTEIN_ING_KW) for ing in ing_names
+        )
+        # A mixed dish is counted in the protein slot, not twice as both meat and vegetable.
+        is_veg = not is_protein and (
+            bool(tags.get("vegetable_forward"))
+            or any(any(k in ing for k in self.VEG_ING_KW) for ing in ing_names)
+        )
 
         return MealFeatures(
             is_staple=is_staple,
