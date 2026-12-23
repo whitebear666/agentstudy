@@ -791,16 +791,26 @@ def test_delete_account_reports_file_cleanup_failure_and_keeps_database_account(
             "email": "retry-delete@example.test", "password": "retry-delete-password",
         })
         user = database.get_session_user(client.cookies.get("meal_session"))
+        remove_tree = api_server.shutil.rmtree
 
         def fail_cleanup(_path):
             raise PermissionError("simulated filesystem denial")
 
         monkeypatch.setattr(api_server.shutil, "rmtree", fail_cleanup)
         response = client.delete("/api/account")
+        assert response.status_code == 500
+        assert "账号记录已保留" in response.json()["detail"]
+        assert client.get("/api/auth/me").status_code == 401
+        assert database.find_user_by_email("retry-delete@example.test")["id"] == user["id"]
 
-    assert response.status_code == 500
-    assert "账号记录已保留" in response.json()["detail"]
-    assert database.find_user_by_email("retry-delete@example.test")["id"] == user["id"]
+        monkeypatch.setattr(api_server.shutil, "rmtree", remove_tree)
+        login = client.post("/api/auth/login", json={
+            "email": "retry-delete@example.test", "password": "retry-delete-password",
+        })
+        assert login.status_code == 200
+        retry = client.delete("/api/account")
+        assert retry.status_code == 200
+        assert database.find_user_by_email("retry-delete@example.test") is None
 
 
 def test_authenticated_mutation_rejects_untrusted_browser_origin(tmp_path, monkeypatch):
