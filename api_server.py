@@ -789,10 +789,18 @@ def delete_account(request: Request, response: Response, user: Dict[str, Any] = 
     token = request.cookies.get("meal_session", "")
     if token:
         database.revoke_session(token)
+    for directory in (OUTPUT_DIR / f"user_{user_id}", DATA_DIR / f"user_{user_id}"):
+        try:
+            shutil.rmtree(directory)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            raise HTTPException(
+                status_code=500,
+                detail="账号文件清理失败；账号记录已保留，请重新登录后重试删除",
+            ) from exc
     database.delete_user(user_id)
     _controllers.pop(user_id, None)
-    shutil.rmtree(OUTPUT_DIR / f"user_{user_id}", ignore_errors=True)
-    shutil.rmtree(DATA_DIR / f"user_{user_id}", ignore_errors=True)
     response.delete_cookie("meal_session", path="/")
     return {"ok": True}
 

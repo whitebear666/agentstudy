@@ -784,6 +784,25 @@ def test_delete_account_removes_owned_data_and_files_only(tmp_path, monkeypatch)
         assert other.get("/api/pantry").json()["items"][0]["name"] == "保留用户的食材"
 
 
+def test_delete_account_reports_file_cleanup_failure_and_keeps_database_account(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    with TestClient(api_server.app) as client:
+        client.post("/api/auth/register", json={
+            "email": "retry-delete@example.test", "password": "retry-delete-password",
+        })
+        user = database.get_session_user(client.cookies.get("meal_session"))
+
+        def fail_cleanup(_path):
+            raise PermissionError("simulated filesystem denial")
+
+        monkeypatch.setattr(api_server.shutil, "rmtree", fail_cleanup)
+        response = client.delete("/api/account")
+
+    assert response.status_code == 500
+    assert "账号记录已保留" in response.json()["detail"]
+    assert database.find_user_by_email("retry-delete@example.test")["id"] == user["id"]
+
+
 def test_authenticated_mutation_rejects_untrusted_browser_origin(tmp_path, monkeypatch):
     _isolate_outputs(tmp_path, monkeypatch)
     with TestClient(api_server.app) as client:
