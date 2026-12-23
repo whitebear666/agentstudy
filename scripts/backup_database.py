@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sqlite3
 from pathlib import Path
 
@@ -39,7 +40,8 @@ def backup_database(source: Path, destination: Path) -> Path:
                 dst.close()
         finally:
             src.close()
-        partial.rename(destination)
+        os.link(partial, destination)
+        partial.unlink()
     except Exception:
         partial.unlink(missing_ok=True)
         raise

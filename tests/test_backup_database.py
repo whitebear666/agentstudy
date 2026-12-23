@@ -4,6 +4,7 @@ import sqlite3
 
 import pytest
 
+from scripts import backup_database as backup_module
 from scripts.backup_database import backup_database
 
 
@@ -34,3 +35,25 @@ def test_backup_refuses_source_or_existing_target(tmp_path):
     target.touch()
     with pytest.raises(FileExistsError, match="已存在"):
         backup_database(source, target)
+
+
+def test_backup_does_not_overwrite_target_created_during_copy(tmp_path, monkeypatch):
+    source = tmp_path / "source.db"
+    target = tmp_path / "raced.db"
+    with sqlite3.connect(source) as db:
+        db.execute("CREATE TABLE records (value TEXT NOT NULL)")
+        db.execute("INSERT INTO records VALUES ('source')")
+
+    link = backup_module.os.link
+
+    def create_target_then_link(source_path, target_path):
+        target.write_text("created by another process", encoding="utf-8")
+        link(source_path, target_path)
+
+    monkeypatch.setattr(backup_module.os, "link", create_target_then_link)
+
+    with pytest.raises(FileExistsError):
+        backup_database(source, target)
+
+    assert target.read_text(encoding="utf-8") == "created by another process"
+    assert not target.with_name(target.name + ".partial").exists()
