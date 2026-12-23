@@ -35,6 +35,8 @@ jobs:
         run: .venv/bin/python scripts/check_mcp_stdio.py
       - name: Install frontend dependencies
         run: npm --prefix frontend ci
+      - name: Audit frontend dependencies
+        run: npm --prefix frontend audit --audit-level=moderate
       - name: Test frontend account profile handling
         run: npm --prefix frontend test
       - name: Build frontend
