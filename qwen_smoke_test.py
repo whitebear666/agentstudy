@@ -10,17 +10,30 @@
 
 from __future__ import annotations
 
+import argparse
+import os
+import sys
+
 from llm_qwen import QwenAPIError, get_qwen_client
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="验证模型 API 配置和真实连通性")
+    parser.add_argument("--direct", action="store_true", help="仅本次测试绕过 HTTP(S) 代理")
+    args = parser.parse_args(argv if argv is not None else [])
+
     try:
         client = get_qwen_client()
-        answer = client.generate(
-            prompt="用一句话解释什么是智能体（AI Agent）。",
-            system="你是一个简洁的中文助手，只输出一句话，不要换行。",
-            temperature=0.2,
-        )
+        proxy_names = ("HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy")
+        saved_proxies = {name: os.environ.pop(name) for name in proxy_names if args.direct and name in os.environ}
+        try:
+            answer = client.generate(
+                prompt="用一句话解释什么是智能体（AI Agent）。",
+                system="你是一个简洁的中文助手，只输出一句话，不要换行。",
+                temperature=0.2,
+            )
+        finally:
+            os.environ.update(saved_proxies)
     except QwenAPIError as exc:
         print(f"模型 API 测试失败：{exc}")
         return 1
@@ -32,4 +45,4 @@ def main() -> int:
     return 0
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(main(sys.argv[1:]))

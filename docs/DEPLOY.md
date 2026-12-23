@@ -243,7 +243,7 @@ MEAL_AGENT_ALLOWED_ORIGINS=https://你的前端域名
 
 ## AI 模型切换
 
-默认使用 Qwen 原生接口，默认模型为 `qwen3.8-flash`。代码会按模型选择 DashScope 文本或多模态 endpoint；若 API Key 属于特定地域或业务空间，设置 `QWEN_BASE_URL` 为百炼控制台为该 Key 提供的 endpoint。`qwen-turbo` 已于 2026-10-10 下线，参见[模型下线公告](https://help.aliyun.com/zh/model-studio/model-depreciation)；`qwen3.8-flash` 的调用 ID 和接口能力见[模型说明](https://help.aliyun.com/zh/model-studio/qwen3-8-flash)。可运行 `.venv\Scripts\python.exe qwen_smoke_test.py` 发起一次短模型请求，验证真实连通性；它会产生实际模型调用用量。
+默认使用 Qwen 原生接口，默认模型为 `qwen3.8-flash`。代码会按模型选择 DashScope 文本或多模态 endpoint；若 API Key 属于特定地域或业务空间，设置 `QWEN_BASE_URL` 为百炼控制台为该 Key 提供的 endpoint。`qwen-turbo` 已于 2026-10-10 下线，参见[模型下线公告](https://help.aliyun.com/zh/model-studio/model-depreciation)；`qwen3.8-flash` 的调用 ID 和接口能力见[模型说明](https://help.aliyun.com/zh/model-studio/qwen3-8-flash)。可运行 `.venv\Scripts\python.exe qwen_smoke_test.py` 发起一次短模型请求，验证真实连通性；它会产生实际模型调用用量。若怀疑本地 HTTP(S) 代理不可用，可额外加 `--direct` 只让本次测试绕过代理，程序和系统环境不变。
 
 后端可同时配置 Qwen、一个通用 OpenAI Chat Completions 兼容接口，以及 DeepSeek、硅基流动、OpenAI 等独立兼容接口；用户在个人设置中选择的模型会保存在该用户的账号资料中。密钥仅由服务器读取：
 
