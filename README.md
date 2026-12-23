@@ -59,6 +59,18 @@ npm run build
 
 在已安装 GNU Make 的环境中，运行 `make stats` 查看近30天匿名聚合的菜品推荐采纳率；也可直接运行 `python scripts/stats.py`。
 
+菜谱标签人工复核表可用固定种子重新导出（人工填写列会留空）：
+
+```powershell
+.venv\Scripts\python.exe scripts\export_tag_audit.py
+```
+
+人工完成 CSV 中的 `人工...` 列后，运行只读评分器汇总字段准确率和时间误差；尚未填写时会显示待审核，不生成虚构分数：
+
+```powershell
+.venv\Scripts\python.exe scripts\score_tag_audit.py
+```
+
 登录用户的菜单运行轨迹可通过 `GET /api/agent/runs` 查看；本机可按 ID 播放安全节点轨迹（不会重跑菜单或调用模型）：
 
 ```powershell
