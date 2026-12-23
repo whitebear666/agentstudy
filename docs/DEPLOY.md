@@ -120,7 +120,7 @@ Nginx
 
 ## Linux 部署参考
 
-以下以 Ubuntu、项目目录 `/opt/meal-agent`、服务用户 `mealagent` 为例。先安装 Git、Python、Node.js、npm、Nginx，再检出应用并准备运行目录：
+以下以 Ubuntu、项目目录 `/opt/meal-agent`、服务用户 `mealagent` 为例。先安装 Git、Python、Node.js、npm、Nginx，再检出应用并准备运行目录。前端 Vite 8 要求 Node.js `^20.19.0` 或 `>=22.12.0`；安装后可用 `node --version` 确认版本，再运行 `npm ci`。GitHub CI 会对 Python 与 npm 依赖执行漏洞审计，并由 Dependabot 每周检查 pip、npm 和 GitHub Actions 更新；更新 PR 仍需通过 CI，不会自动合并。
 
 ```bash
 sudo useradd --system --create-home --shell /usr/sbin/nologin mealagent
