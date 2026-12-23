@@ -15,7 +15,7 @@
 - 检查 `.venv\Scripts\python.exe`
 - 检查 Qwen key
 - 如果前端依赖不存在，执行 `npm install`
-- 停掉 8000 和 5173 端口上的旧进程
+- 仅停止可确认属于本项目的 8000/5173 旧进程；端口被其他进程占用时会报错并保留该进程
 - 启动 FastAPI：`http://127.0.0.1:8000`
 - 启动 Vite：`http://127.0.0.1:5173`
 - 检查 Vite 的 `/api/health` 代理确实连通 FastAPI

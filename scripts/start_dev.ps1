@@ -9,11 +9,27 @@ $Python = Join-Path $Root ".venv\Scripts\python.exe"
 $Frontend = Join-Path $Root "frontend"
 
 function Stop-PortProcess {
-    param([int]$Port)
-    $conn = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($conn) {
-        Write-Host "Stopping process on port $Port (PID $($conn.OwningProcess))"
-        Stop-Process -Id $conn.OwningProcess -Force
+    param([int]$Port, [ValidateSet("Api", "Web")][string]$Kind)
+    $connections = @(Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue)
+    foreach ($processId in ($connections | Select-Object -ExpandProperty OwningProcess -Unique)) {
+        $process = Get-CimInstance -ClassName Win32_Process -Filter "ProcessId = $processId" -ErrorAction Stop
+        $commandLine = [string]$process.CommandLine
+        $isProjectProcess = $false
+        if ($Kind -eq "Api") {
+            $isProjectProcess = ($process.ExecutablePath -ieq $Python) -and
+                ($commandLine -match "(?i)(-m\s+uvicorn|uvicorn\.exe)") -and
+                ($commandLine -match "api_server:app")
+        } else {
+            $viteEntry = Join-Path $Frontend "node_modules\vite\bin\vite.js"
+            $isProjectProcess = ($commandLine -like "*$viteEntry*") -and
+                ($commandLine -match "(?i)--port\s+$Port(?:\s|$)")
+        }
+
+        if (!$isProjectProcess) {
+            throw "Port $Port is occupied by an unrecognized process (PID $processId). It was not stopped; stop it manually or choose another port."
+        }
+        Write-Host "Stopping this project's previous $Kind process on port $Port (PID $processId)"
+        Stop-Process -Id $processId -Force
     }
 }
 
@@ -52,8 +68,8 @@ $env:MEAL_AGENT_ALLOWED_ORIGINS = ($allowedOrigins | Select-Object -Unique) -joi
 Write-Host "Checking Qwen key..."
 Start-Process -FilePath $Python -ArgumentList @("scripts\check_qwen_key.py") -WorkingDirectory $Root -Wait -NoNewWindow
 
-Stop-PortProcess -Port $ApiPort
-Stop-PortProcess -Port $WebPort
+Stop-PortProcess -Port $ApiPort -Kind Api
+Stop-PortProcess -Port $WebPort -Kind Web
 
 Write-Host "Starting FastAPI on http://127.0.0.1:$ApiPort"
 $ApiLog = Join-Path $env:TEMP "meal-agent-api-$ApiPort.log"
