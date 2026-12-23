@@ -187,6 +187,22 @@ sudo -u mealagent /opt/meal-agent/.venv/bin/python /opt/meal-agent/scripts/backu
 
 也可在 Windows 开发环境运行 `.venv\Scripts\python.exe scripts\backup_database.py backup.db`；相对目标路径按项目根目录解析。
 
+恢复演练必须先停止服务，并保留当前数据库作为回滚副本。确认备份文件可信后，将其复制到原数据库路径；脚本会先校验来源并拒绝覆盖目标，因此先移动当前数据库：
+
+```bash
+sudo systemctl stop meal-agent
+sudo mv /var/lib/meal-agent/meal_agent.db \
+  "/var/lib/meal-agent/meal_agent.db.pre-restore-$(date +%F-%H%M%S)"
+sudo -u mealagent /opt/meal-agent/.venv/bin/python /opt/meal-agent/scripts/backup_database.py \
+  --db /var/backups/meal-agent-2026-01-01.db \
+  /var/lib/meal-agent/meal_agent.db
+sudo systemctl start meal-agent
+sudo systemctl status meal-agent --no-pager
+curl --fail http://127.0.0.1:8000/api/health
+```
+
+将示例备份文件名替换为实际文件。恢复副本只有通过 SQLite 完整性检查后才会发布；恢复失败时服务保持停止，先调查错误，不要删除 `.pre-restore-*` 回滚副本。恢复后还要通过应用界面确认账号数据，再结束演练。备份与恢复都应在实际服务器记录时间、结果和回滚副本位置。
+
 同时备份 `data/` 中的菜谱/用户自定义菜谱及 `output/` 中需要保留的生成文件。部署更新时，以 `mealagent` 用户更新代码、依赖和前端构建产物，确保新生成的 `data/`、`output/` 文件仍归服务用户所有。更新前先备份数据库，重启服务后检查 `/api/health`。
 
 部署后可在项目目录运行 `bash scripts/check_deployment.sh` 做生产冒烟检查。跨平台检查逻辑位于 `scripts/check_deployment.py`，验证前端构建产物、生产 Cookie/来源配置、SQLite 完整性、API 健康状态及匿名访问拦截；数据库以只读模式打开。开发环境可用 `.venv/bin/python scripts/check_deployment.py`，并按需添加 `--api-base` 或 `--db` 参数。
