@@ -692,7 +692,7 @@ function PlanningForm({ form, setForm, onGenerate, loading, blacklistedCount, fa
             </button>
           </Field>
         </div>
-        <p className="muted weather-privacy-note">仅在点击查询时把城市名称发送给 Open-Meteo；不读取设备定位，城市不保存到账号。{weatherMessage}</p>
+        <p className="muted weather-privacy-note">仅在点击查询时把城市名称发送给 Open-Meteo；不读取设备定位，城市不保存到账号。{weatherMessage ? <> {weatherMessage} · 数据来源：<a href="https://open-meteo.com/en/license" target="_blank" rel="noreferrer">Open-Meteo（CC BY 4.0）</a>，已转换为天气类别用于菜单排序。</> : null}</p>
         {environmentMessage ? <p className="muted weather-privacy-note">{environmentMessage}；数据为模拟示例，不代表实际传感器读数。</p> : null}
       </div>
     </section>
