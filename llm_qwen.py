@@ -53,6 +53,8 @@ def _estimate_tokens(text: str) -> int:
 
 
 KEY_NAMES = ["QWEN_API_KEY", "DASHSCOPE_API_KEY", "ALIYUN_API_KEY"]
+QWEN_TEXT_ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+QWEN_MULTIMODAL_ENDPOINT = "https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
 COMPATIBLE_PROVIDERS = {
     "deepseek": ("DeepSeek", "DEEPSEEK_API_KEY", "DEEPSEEK_BASE_URL", "DEEPSEEK_MODEL"),
     "siliconflow": ("硅基流动", "SILICONFLOW_API_KEY", "SILICONFLOW_BASE_URL", "SILICONFLOW_MODEL"),
@@ -191,7 +193,7 @@ def reset_provider_override(token) -> None:
 def available_providers() -> List[Dict[str, str]]:
     providers = []
     if _get_env_key(KEY_NAMES):
-        providers.append({"id": "qwen", "name": "通义千问", "model": _get_config_value("QWEN_MODEL", "qwen-turbo")})
+        providers.append({"id": "qwen", "name": "通义千问", "model": _get_config_value("QWEN_MODEL", "qwen3.8-flash")})
     generic = _generic_compatible_config()
     if generic:
         providers.append({
@@ -230,6 +232,12 @@ def _normalize_chat_completions_url(base_url: str) -> str:
     return base_url
 
 
+def _qwen_endpoint_for_model(model: str) -> str:
+    if model == "qwen3.8-flash":
+        return QWEN_MULTIMODAL_ENDPOINT
+    return QWEN_TEXT_ENDPOINT
+
+
 def _named_compatible_config(key_name: str, base_name: str, model_name: str):
     key = _get_env_key([key_name])
     base_url = _get_config_value(base_name)
@@ -251,8 +259,8 @@ def _generic_compatible_config():
 @dataclass
 class QwenClient:
     api_key: str
-    model: str = "qwen-turbo"
-    base_url: str = "https://dashscope.aliyuncs.com/api/v1/services/aigc/text-generation/generation"
+    model: str = "qwen3.8-flash"
+    base_url: str = QWEN_MULTIMODAL_ENDPOINT
     last_usage: Dict[str, Any] = field(default_factory=dict, init=False)
 
     def generate(self, prompt: str, system: Optional[str] = None, temperature: float = 0.2,
@@ -299,11 +307,11 @@ class QwenClient:
         try:
             obj = json.loads(raw)
         except Exception:
-            raise QwenAPIError(f"Non-JSON response: {raw[:2000]}")
+            raise QwenAPIError("模型服务返回的数据不是有效 JSON")
 
         # best-effort parse
         if "output" not in obj:
-            raise QwenAPIError(f"Unexpected response: {obj}")
+            raise QwenAPIError("模型服务响应缺少 output 字段")
 
         output = obj["output"]
         # 常见字段：output.text 或 output.choices[0].message.content
@@ -320,13 +328,22 @@ class QwenClient:
             content = msg.get("content")
             if isinstance(content, str):
                 answer = content.strip()
+            elif isinstance(content, list):
+                answer = "".join(
+                    item if isinstance(item, str) else item.get("text", "")
+                    for item in content
+                    if isinstance(item, str) or (isinstance(item, dict) and isinstance(item.get("text"), str))
+                ).strip()
+            else:
+                answer = ""
+            if answer:
                 self.last_usage = _usage_summary(obj.get("usage", output.get("usage")), prompt, system, answer)
                 tracker = _usage_tracker.get()
                 if tracker is not None:
                     tracker.record(self.last_usage, self.model, "qwen")
                 return answer
 
-        raise QwenAPIError(f"Cannot extract text from response: {obj}")
+        raise QwenAPIError("无法从模型服务响应中解析出文本内容")
 
 
 @dataclass
@@ -483,7 +500,9 @@ def get_qwen_client():
         key = _get_env_key(KEY_NAMES)
         if not key:
             raise QwenAPIError("缺少 QWEN_API_KEY（也支持 DASHSCOPE_API_KEY 和 .env）")
-        return QwenClient(api_key=key, model=_get_config_value("QWEN_MODEL", "qwen-turbo"))
+        model = _get_config_value("QWEN_MODEL", "qwen3.8-flash")
+        base_url = _get_config_value("QWEN_BASE_URL", _qwen_endpoint_for_model(model))
+        return QwenClient(api_key=key, model=model, base_url=base_url)
     if provider in COMPATIBLE_PROVIDERS:
         _, key_name, base_name, model_name = COMPATIBLE_PROVIDERS[provider]
         config = _named_compatible_config(key_name, base_name, model_name)

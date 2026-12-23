@@ -32,7 +32,7 @@ def test_check_does_not_print_provider_exception_message(monkeypatch, capsys):
     monkeypatch.setattr(
         key_check,
         "available_providers",
-        lambda: [{"id": "qwen", "name": "通义千问", "model": "qwen-turbo"}],
+        lambda: [{"id": "qwen", "name": "通义千问", "model": "qwen3.8-flash"}],
     )
     monkeypatch.setattr(key_check, "get_default_provider", lambda: "qwen")
     monkeypatch.setattr(

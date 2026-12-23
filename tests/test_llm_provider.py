@@ -34,6 +34,38 @@ def test_selects_openai_compatible_provider_without_exposing_key(monkeypatch):
     assert client.model == "model-x"
 
 
+def test_qwen_default_uses_current_low_cost_model(monkeypatch):
+    _clear_model_configuration(monkeypatch)
+    monkeypatch.setenv("QWEN_API_KEY", "test-key")
+
+    client = llm_qwen.get_qwen_client()
+
+    assert isinstance(client, llm_qwen.QwenClient)
+    assert client.model == "qwen3.8-flash"
+    assert client.base_url == llm_qwen.QWEN_MULTIMODAL_ENDPOINT
+
+
+def test_qwen_text_model_keeps_text_generation_endpoint(monkeypatch):
+    _clear_model_configuration(monkeypatch)
+    monkeypatch.setenv("QWEN_API_KEY", "test-key")
+    monkeypatch.setenv("QWEN_MODEL", "qwen-plus")
+
+    client = llm_qwen.get_qwen_client()
+
+    assert client.model == "qwen-plus"
+    assert client.base_url == llm_qwen.QWEN_TEXT_ENDPOINT
+
+
+def test_qwen_base_url_can_target_a_workspace_endpoint(monkeypatch):
+    _clear_model_configuration(monkeypatch)
+    monkeypatch.setenv("QWEN_API_KEY", "test-key")
+    monkeypatch.setenv("QWEN_BASE_URL", "https://workspace.example.test/generation")
+
+    client = llm_qwen.get_qwen_client()
+
+    assert client.base_url == "https://workspace.example.test/generation"
+
+
 def test_compatible_provider_is_discovered_from_project_dotenv(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(llm_qwen, "PROJECT_ROOT", tmp_path)
@@ -216,6 +248,54 @@ def test_qwen_client_exposes_provider_token_usage(monkeypatch):
     assert client.last_usage == {
         "input_tokens": 20, "output_tokens": 5, "total_tokens": 25, "source": "provider",
     }
+
+
+def test_qwen_client_extracts_multimodal_text_blocks_without_reasoning(monkeypatch):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return json.dumps({
+                "output": {"choices": [{"message": {
+                    "content": [{"text": "最终回复。"}],
+                    "reasoning_content": "不应暴露的推理过程",
+                }}]},
+                "usage": {"input_tokens": 12, "output_tokens": 4, "total_tokens": 16},
+            }, ensure_ascii=False).encode("utf-8")
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+    client = llm_qwen.QwenClient("secret")
+
+    assert client.generate("question") == "最终回复。"
+
+
+@pytest.mark.parametrize("body", [
+    b'{"output":{"choices":[{"message":{"content":[{"image":"private-response-data"}]}}]}}',
+    b"provider internal body that must not be copied to errors",
+])
+def test_qwen_client_parse_errors_do_not_include_provider_response(monkeypatch, body):
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return body
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", lambda *_args, **_kwargs: FakeResponse())
+    client = llm_qwen.QwenClient("secret")
+
+    with pytest.raises(llm_qwen.QwenAPIError) as error:
+        client.generate("question")
+
+    assert "private-response-data" not in str(error.value)
+    assert "provider internal body" not in str(error.value)
 
 
 def test_qwen_client_sends_remaining_request_budget_as_output_limit(monkeypatch):
