@@ -36,6 +36,12 @@ DB_PATH = resolve_database_path()
 def _connect() -> sqlite3.Connection:
     DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     connection = sqlite3.connect(DB_PATH, timeout=10)
+    if os.name != "nt":
+        try:
+            DB_PATH.chmod(0o600)
+        except OSError:
+            connection.close()
+            raise
     connection.row_factory = sqlite3.Row
     connection.execute("PRAGMA foreign_keys = ON")
     connection.execute("PRAGMA journal_mode = WAL")

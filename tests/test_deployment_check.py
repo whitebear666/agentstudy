@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import sqlite3
 
 import pytest
@@ -13,6 +14,8 @@ def _fixture(tmp_path, monkeypatch):
     (tmp_path / "frontend" / "dist" / "index.html").write_text("ok", encoding="utf-8")
     db = tmp_path / "test.db"
     sqlite3.connect(db).close()
+    if os.name != "nt":
+        db.chmod(0o600)
     return db
 
 
@@ -29,6 +32,18 @@ def test_production_check_requires_https_origins(tmp_path, monkeypatch):
     monkeypatch.setenv("COOKIE_SECURE", "1")
     monkeypatch.setenv("MEAL_AGENT_ALLOWED_ORIGINS", "http://meals.example.test")
     with pytest.raises(RuntimeError, match="HTTPS"):
+        deployment_check.check(True, "http://127.0.0.1:8000", db)
+
+
+def test_production_check_rejects_world_readable_database(tmp_path, monkeypatch):
+    if os.name == "nt":
+        pytest.skip("POSIX 文件权限只在 Linux 上检查")
+    db = _fixture(tmp_path, monkeypatch)
+    db.chmod(0o644)
+    monkeypatch.setenv("COOKIE_SECURE", "1")
+    monkeypatch.setenv("MEAL_AGENT_ALLOWED_ORIGINS", "https://meals.example.test")
+
+    with pytest.raises(RuntimeError, match="仅所有者可访问"):
         deployment_check.check(True, "http://127.0.0.1:8000", db)
 
 

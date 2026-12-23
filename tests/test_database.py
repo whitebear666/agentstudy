@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import stat
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -28,6 +30,17 @@ def test_auth_session_survives_database_reinitialization(tmp_path, monkeypatch):
         "id": user["id"],
         "email": "persist@example.test",
     }
+
+
+def test_database_file_permissions_are_owner_only_on_posix(tmp_path, monkeypatch):
+    if os.name == "nt":
+        return
+    path = tmp_path / "meal.db"
+    monkeypatch.setattr(database, "DB_PATH", path)
+
+    database.initialize_database()
+
+    assert stat.S_IMODE(path.stat().st_mode) == 0o600
 
 
 def test_login_throttle_cleanup_removes_expired_rows_but_keeps_active_locks(tmp_path, monkeypatch):
