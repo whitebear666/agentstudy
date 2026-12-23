@@ -8,7 +8,7 @@ def test_empty_human_audit_does_not_report_fake_accuracy():
     }])
 
     assert report["status"] == "待人工审核"
-    assert report["metrics"]["spicy_level"] == {"reviewed": 0, "correct": 0, "accuracy": None}
+    assert report["metrics"]["spicy_level"] == {"reviewed": 0, "invalid": 0, "correct": 0, "accuracy": None}
     assert report["metrics"]["cook_time_minutes"]["mean_absolute_error"] is None
 
 
@@ -26,11 +26,40 @@ def test_scores_only_filled_fields_and_normalizes_multivalue_order():
     ])
 
     assert report["status"] == "已评分"
-    assert report["metrics"]["spicy_level"] == {"reviewed": 2, "correct": 1, "accuracy": 0.5}
+    assert report["metrics"]["spicy_level"] == {"reviewed": 2, "invalid": 0, "correct": 1, "accuracy": 0.5}
     assert report["metrics"]["meal_types"]["accuracy"] == 1.0
     assert report["metrics"]["diet_type"]["accuracy"] == 0.0
     assert report["metrics"]["dish_role"]["accuracy"] == 1.0
     assert report["metrics"]["difficulty"]["accuracy"] == 1.0
     assert report["metrics"]["cook_time_minutes"] == {
-        "reviewed": 1, "mean_absolute_error": 12.0, "within_10_minutes": 0.0,
+        "reviewed": 1, "invalid": 0, "mean_absolute_error": 12.0, "within_10_minutes": 0.0,
     }
+
+
+def test_invalid_human_values_are_reported_but_excluded_from_accuracy():
+    report = score_rows([{
+        "自动辣度0-3": "2", "人工辣度0-3": "辣",
+        "自动餐次": "lunch", "人工餐次": "late-night",
+        "自动荤素": "unknown", "人工荤素": "maybe",
+        "自动难度": "2", "人工难度": "8",
+        "自动时间(分钟)": "20", "人工时间(分钟)": "about 20 minutes",
+    }])
+
+    assert report["status"] == "待人工审核"
+    assert report["metrics"]["spicy_level"]["invalid"] == 1
+    assert report["metrics"]["meal_types"]["invalid"] == 1
+    assert report["metrics"]["diet_type"]["invalid"] == 1
+    assert report["metrics"]["difficulty"]["invalid"] == 1
+    assert report["metrics"]["cook_time_minutes"] == {
+        "reviewed": 0, "invalid": 1, "mean_absolute_error": None, "within_10_minutes": None,
+    }
+
+
+def test_explicit_unknown_labels_are_valid_review_values():
+    report = score_rows([{
+        "自动辣度0-3": "未知", "人工辣度0-3": "未知",
+        "自动荤素": "unknown", "人工荤素": "unknown",
+    }])
+
+    assert report["metrics"]["spicy_level"]["accuracy"] == 1.0
+    assert report["metrics"]["diet_type"]["accuracy"] == 1.0

@@ -17,6 +17,28 @@ FIELDS = {
     "dish_role": ("自动菜品角色", "人工菜品角色", "set"),
     "difficulty": ("自动难度", "人工难度", "scalar"),
 }
+ENUMS = {
+    "spicy_level": {"未知"},
+    "diet_type": {"meat", "vegetarian", "unknown"},
+    "meal_types": {"breakfast", "lunch", "dinner", "snack"},
+    "dish_role": {"main", "side", "staple", "soup", "snack"},
+}
+
+
+def _valid_manual(raw: str, name: str, kind: str) -> tuple[Any, bool]:
+    value = _value(raw, kind)
+    if value is None:
+        return None, False
+    if name == "spicy_level":
+        return (value, False) if value == "未知" or (isinstance(value, int) and 0 <= value <= 3) else (None, True)
+    if name in {"difficulty", "cook_time_minutes"}:
+        upper = 5 if name == "difficulty" else float("inf")
+        return (value, False) if isinstance(value, int) and 1 <= value <= upper else (None, True)
+    if kind == "set":
+        allowed = ENUMS[name]
+        return (value, False) if value and value <= allowed else (None, True)
+    allowed = ENUMS.get(name)
+    return (value, False) if allowed is None or value in allowed else (None, True)
 
 
 def _value(raw: str, kind: str) -> Any:
@@ -36,23 +58,32 @@ def _value(raw: str, kind: str) -> Any:
 def score_rows(rows: list[dict[str, str]]) -> dict[str, Any]:
     metrics: dict[str, Any] = {}
     for name, (automatic, manual, kind) in FIELDS.items():
-        reviewed = [(_value(row.get(automatic, ""), kind), _value(row.get(manual, ""), kind)) for row in rows]
-        reviewed = [(auto, human) for auto, human in reviewed if human is not None]
+        reviewed = []
+        invalid = 0
+        for row in rows:
+            human, bad = _valid_manual(row.get(manual, ""), name, kind)
+            invalid += bad
+            if human is not None:
+                reviewed.append((_value(row.get(automatic, ""), kind), human))
         correct = sum(auto is not None and auto == human for auto, human in reviewed)
         metrics[name] = {
             "reviewed": len(reviewed),
+            "invalid": invalid,
             "correct": correct,
             "accuracy": round(correct / len(reviewed), 4) if reviewed else None,
         }
 
     times = []
+    invalid_times = 0
     for row in rows:
-        human = _value(row.get("人工时间(分钟)", ""), "scalar")
+        human, bad = _valid_manual(row.get("人工时间(分钟)", ""), "cook_time_minutes", "scalar")
         auto = _value(row.get("自动时间(分钟)", ""), "scalar")
+        invalid_times += bad
         if isinstance(human, int) and isinstance(auto, int):
             times.append(abs(human - auto))
     metrics["cook_time_minutes"] = {
         "reviewed": len(times),
+        "invalid": invalid_times,
         "mean_absolute_error": round(sum(times) / len(times), 2) if times else None,
         "within_10_minutes": round(sum(error <= 10 for error in times) / len(times), 4) if times else None,
     }
