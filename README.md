@@ -34,6 +34,8 @@ flowchart LR
 
 ## 快速启动
 
+前端需要 Node.js `^20.19.0` 或 `>=22.12.0`；CI 使用 Node.js 22。
+
 Windows PowerShell 在项目根目录：
 
 ```powershell
