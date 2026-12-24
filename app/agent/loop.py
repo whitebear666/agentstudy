@@ -105,6 +105,7 @@ class AgentToolLoop:
             prompt = json.dumps({"task": task, "history": safe_history, "tool_history": transcript}, ensure_ascii=False)
             estimated_input = max(1, (len((system + prompt).encode("utf-8")) + 1) // 2)
             if total_tokens + estimated_input > self.max_total_tokens:
+                trace.append({"node": "loop_limit", "status": "error", "error_type": "TokenBudgetExceeded"})
                 raise AgentToolError("Agent 达到本轮 token 预算")
             call_started = perf_counter()
             raw = self.client.generate(prompt=prompt, system=system, temperature=0.0)
@@ -169,4 +170,5 @@ class AgentToolLoop:
             trace.append({"node": "tool_call", "tool_name": name, "status": "ok",
                           "duration_ms": (perf_counter() - tool_started) * 1000, **summaries})
             transcript.append({"tool": name, "result": json.dumps(result, ensure_ascii=False)[:12000]})
+        trace.append({"node": "loop_limit", "status": "error", "error_type": "StepLimitExceeded"})
         raise AgentToolError("模型没有在允许步数内完成任务")

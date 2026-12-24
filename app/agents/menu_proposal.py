@@ -16,6 +16,24 @@ class MenuProposalError(ValueError):
         super().__init__("菜单候选建议失败")
 
 
+class MenuRankingRegistry(AgentToolRegistry):
+    """排序只需要公开菜名和时长，避免把完整食材反复送入模型。"""
+
+    def call(self, name, arguments):
+        previously_seen = set(self.searched_recipe_names)
+        result = super().call(name, arguments)
+        if name == "search_recipes":
+            if not arguments.get("meal_type") and not any(arguments.get(k) for k in ("keyword", "taste", "ingredients", "max_minutes")):
+                limit = min(10, arguments.get("limit", 10))
+                breakfast = super().call(name, {"meal_type": "breakfast", "limit": max(1, limit // 2)})
+                dinner = super().call(name, {"meal_type": "dinner", "limit": limit})
+                result = list({item["name"]: item for item in [*breakfast, *dinner]}.values())[:limit]
+            result = result[:10]
+            self.searched_recipe_names = previously_seen | {item["name"] for item in result}
+            return [{key: item.get(key) for key in ("name", "cook_time_minutes")} for item in result]
+        return result
+
+
 def safe_today_status(status: Any) -> Dict[str, Any]:
     """Only send bounded, recognized context fields to the model provider."""
     if not isinstance(status, dict):
@@ -46,7 +64,7 @@ def safe_today_status(status: Any) -> Dict[str, Any]:
 
 def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
-    registry = AgentToolRegistry(user_id=None, recipes=agent.recipe_db)
+    registry = MenuRankingRegistry(user_id=None, recipes=agent.recipe_db)
     registry.searched_recipe_names.clear()
     safe_status = prefs.today_status if isinstance(prefs.today_status, dict) else {}
     context = {
@@ -61,21 +79,32 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         # Do not send raw validation errors: they can contain private recipe text.
         context["previous_validation"] = "结构校验未通过，请重新排序以满足餐次数量和荤素约束"
     task = (
-        "为菜单候选菜谱排序。先调用 search_recipes，分别查询 breakfast、dinner（午餐可复用 dinner）餐次，"
-        "可按口味或菜系再搜索。最终必须只返回 JSON："
+        "为菜单候选菜谱排序。先调用 search_recipes 一次，limit=10，不设筛选，"
+        "可将同一菜名用于多个餐次；若确有必要再搜索一次。最终必须只返回 JSON："
         "{\"rankings\":{\"breakfast\":[菜名],\"lunch\":[菜名],\"dinner\":[菜名]}}。"
         "列表按推荐优先级排列，只能使用工具实际返回的菜名，不得编造。"
-        "最多每类20个，优先符合当前状态与时间；最终本地规则还会检查忌口、餐次和菜单结构。"
+        "每次搜索 limit 不超过10；最多每类10个，优先符合当前状态与时间；最终本地规则还会检查忌口、餐次和菜单结构。"
         "当前偏好上下文：" + json.dumps(context, ensure_ascii=False)
     )
     loop = AgentToolLoop(
         client, registry, allowed_tools=["search_recipes"], max_steps=4,
-        max_total_tokens=2500, timeout_seconds=35,
+        max_total_tokens=8000, timeout_seconds=35,
     )
     try:
         result = loop.run(task)
     except Exception as exc:
-        raise MenuProposalError(type(exc).__name__, loop.last_trace) from None
+        reasons = {"Agent 达到本轮 token 预算": "TokenBudgetExceeded",
+                   "Agent 达到本轮时间预算": "TimeBudgetExceeded",
+                   "模型没有在允许步数内完成任务": "StepLimitExceeded",
+                   "模型请求了未授权工具": "UnauthorizedTool",
+                   "模型工具决策不是有效 JSON": "InvalidJson",
+                   "模型工具决策格式无效": "InvalidDecision",
+                   "工具参数与 schema 不匹配": "InvalidToolArguments",
+                   "模型超过工具调用次数限制": "StepLimitExceeded"}
+        trace_reason = next((step.get("error_type") for step in reversed(loop.last_trace)
+                             if step.get("status") == "error" and step.get("error_type")), None)
+        reason = reasons.get(str(exc), trace_reason or type(exc).__name__)
+        raise MenuProposalError(reason, loop.last_trace) from None
     if not any(step.get("node") == "tool_call" and step.get("status") == "ok" for step in result.trace):
         raise MenuProposalError("PermissionError", result.trace)
     try:
