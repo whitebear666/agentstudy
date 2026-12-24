@@ -32,6 +32,8 @@ flowchart LR
 
 确定性规则负责忌口过滤、菜单组合和约束校验；模型只影响候选排序。菜单候选排序默认关闭，可在 `.env` 设置 `MEAL_AGENT_LLM_MENU_PROPOSAL=1` 开启；不配置密钥或模型调用失败时仍回退本地规划。
 
+工具循环、重试与 MCP 权限分级详见 [Agent 架构图](docs/AGENT_ARCHITECTURE.md)。
+
 ## 快速启动
 
 前端需要 Node.js `^20.19.0` 或 `>=22.12.0`；CI 使用 Node.js 22。
