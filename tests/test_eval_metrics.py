@@ -39,6 +39,15 @@ def test_requirements_distinguish_failure_and_missing_evidence():
                       "no_medium_or_hot_spicy_dish": "unverified", "prefer_warm_dishes_when_available": "unverified",
                       "estimated_total_cost_lte_budget": "unverified"}
 from skills.ingredient_normalizer import normalize_shopping
+from eval.run_eval import reference_cost_coverage
+
+
+def test_partial_cost_is_not_a_complete_estimate():
+    coverage = reference_cost_coverage({"鸡蛋": "2个", "未知食材": "适量"})
+    assert coverage["known_subtotal"] > 0
+    assert coverage["unknown_items"] == 1
+    assert not coverage["complete"]
+    assert estimate_reference_cost({"鸡蛋": "2个", "未知食材": "适量"}) is None
 
 
 def test_rates_do_not_invent_empty_denominators():

@@ -106,25 +106,34 @@ def structure_matches(mealset, prefs, classifier):
 
 def estimate_reference_cost(shopping):
     """Use the application's reference conversion without writing price caches."""
+    estimate = reference_cost_coverage(shopping)
+    return estimate["known_subtotal"] if estimate["complete"] else None
+
+
+def reference_cost_coverage(shopping):
+    """未知用量或价格不按零元计；已知部分仅作为费用下界。"""
     shopping = normalize_shopping(shopping)
     if not shopping:
-        return None
+        return {"known_subtotal": 0.0, "unknown_items": 0, "complete": False}
     optimizer = ShoppingListOptimizer()
     total = 0.0
+    unknown = 0
     for name, quantity in shopping.items():
         from agent import _parse_shopping_quantity
 
         parsed = _parse_shopping_quantity(quantity)
         if not parsed or name not in PriceFetcher.MOCK_PRICES:
-            return None
+            unknown += 1
+            continue
         price, unit = PriceFetcher.MOCK_PRICES[name]
         amount, source_unit = parsed
         info = PriceInfo(price, unit, "mock", "", "模拟价格")
         cost, reason = optimizer._estimate_item_price(name, amount, source_unit, info)
         if "粗略" in reason or "不匹配" in reason:
-            return None
+            unknown += 1
+            continue
         total += cost
-    return round(total, 2)
+    return {"known_subtotal": round(total, 2), "unknown_items": unknown, "complete": unknown == 0}
 
 
 def check_requirements(case, plans, shopping, prefs, cost, fixture_checks):
@@ -294,8 +303,14 @@ def evaluate_case(case, seed, mode="local"):
         any(p.search(k.strip()) for p in NON_INGREDIENT_PATTERNS) for k in shopping), len(shopping)]
     counts["shopping_duplicates"] = [len(shopping) - len({ALIASES.get(k, k) for k in shopping}), len(shopping)]
     cost = estimate_reference_cost(shopping) if shopping else None
+    cost_coverage = reference_cost_coverage(shopping)
+    budget_status = "not_set" if prefs.budget is None else (
+        "over_budget" if cost_coverage["known_subtotal"] > prefs.budget else
+        "within_budget" if cost_coverage["complete"] else "insufficient_data")
     if prefs.budget is not None and cost is not None:
         counts["budget_met"] = [int(cost <= prefs.budget), 1]
+    elif budget_status == "over_budget":
+        counts["budget_met"] = [0, 1]
     checks["days"] = len(plans) == prefs.days
     checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
     requirements = check_requirements(case, plans, shopping, prefs, cost, fixture_checks)
@@ -306,6 +321,7 @@ def evaluate_case(case, seed, mode="local"):
             "counts": dict(counts), "checks": checks, "unknown_spice_dishes": unknown_spice, "unknown_nutrition_days": unknown_days,
             "calorie_deviation": calorie_deviation, "fixture_checks": fixture_checks,
             "nutrition_checks": nutrition_checks,
+            "cost_coverage": cost_coverage, "budget_status": budget_status,
             "estimated_cost": cost}
 
 
@@ -355,13 +371,16 @@ def main():
     metrics = {k: {"numerator": n, "denominator": d, "rate": rate(n, d)} for k, (n, d) in totals.items()}
     deviations = [v for r in results for v in r["calorie_deviation"]]
     statuses = defaultdict(int)
+    budget_statuses = defaultdict(int)
     requirement_statuses = defaultdict(int)
     for result in results:
         statuses[result["proposal_status"] or "unknown"] += 1
+        budget_statuses[result["budget_status"]] += 1
         for status in result["requirements"].values():
             requirement_statuses[status] += 1
     report = {**identity, "mode": args.mode, "proposal_status_counts": dict(statuses),
               "requirement_status_counts": dict(requirement_statuses),
+              "budget_status_counts": dict(budget_statuses),
               "mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
               "unknown_nutrition_days": sum(r["unknown_nutrition_days"] for r in results),
               "unknown_spice_dishes": sum(r["unknown_spice_dishes"] for r in results),
@@ -382,6 +401,7 @@ def main():
     lines += [f"未知辣度菜品：{report['unknown_spice_dishes']}；营养数据不足天数：{report['unknown_nutrition_days']}。",
               f"模型建议状态统计：{json.dumps(dict(statuses), ensure_ascii=False)}。回退不算模型成功。",
               f"逐条约束核验：{json.dumps(dict(requirement_statuses), ensure_ascii=False)}；unverified 不计为通过。",
+              f"预算状态：{json.dumps(dict(budget_statuses), ensure_ascii=False)}；费用下界及未知项见逐例 JSON。",
               "固定回归数据检查与实际菜单指标分别记录，不混入指标分母。"]
     for result in results:
         if result["fixture_checks"]:
