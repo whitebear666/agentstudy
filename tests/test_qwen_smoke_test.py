@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import io
+from urllib.error import HTTPError
 
 import qwen_smoke_test
 from llm_qwen import QwenAPIError
@@ -25,7 +27,18 @@ def test_smoke_test_reports_safe_api_failure(monkeypatch, capsys):
     )
 
     assert qwen_smoke_test.main() == 1
-    assert "HTTP Error 404" in capsys.readouterr().out
+    assert "模型 API 测试失败" in capsys.readouterr().out
+
+
+def test_smoke_test_explains_billing_without_provider_body(monkeypatch, capsys):
+    error = QwenAPIError("private message")
+    error.__cause__ = HTTPError("https://example.test", 400, "private", {}, io.BytesIO(
+        b'{"code":"Arrearage","message":"private message"}'))
+    monkeypatch.setattr(qwen_smoke_test, "get_qwen_client", lambda: (_ for _ in ()).throw(error))
+    assert qwen_smoke_test.main() == 1
+    output = capsys.readouterr().out
+    assert "账户欠费" in output
+    assert "private" not in output
 
 
 def test_smoke_test_hides_unexpected_exception_message(monkeypatch, capsys):

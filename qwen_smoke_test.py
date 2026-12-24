@@ -14,7 +14,7 @@ import argparse
 import os
 import sys
 
-from llm_qwen import QwenAPIError, get_qwen_client
+from llm_qwen import QwenAPIError, get_qwen_client, safe_model_error_details
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -35,7 +35,12 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             os.environ.update(saved_proxies)
     except QwenAPIError as exc:
-        print(f"模型 API 测试失败：{exc}")
+        details = safe_model_error_details(exc)
+        if details.get("provider_code") == "Arrearage":
+            print("模型 API 测试失败：账户欠费，请在供应商控制台核对账单。")
+        else:
+            status = details.get("http_status", "未知")
+            print(f"模型 API 测试失败（HTTP {status}）；请检查接口配置和网络。")
         return 1
     except Exception as exc:  # noqa: BLE001 - keep unexpected provider details out of console output
         print(f"模型 API 测试失败（{type(exc).__name__}）；请检查模型配置和网络连接。")

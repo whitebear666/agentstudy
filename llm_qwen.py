@@ -32,6 +32,26 @@ class QwenAPIError(Exception):
     pass
 
 
+def safe_model_error_details(error: Exception) -> Dict[str, Any]:
+    """仅提取 HTTP 状态与已知服务端错误码，不返回响应正文。"""
+    seen = set()
+    current = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, HTTPError):
+            details = {"http_status": current.code}
+            try:
+                code = json.loads(current.read(8192)).get("code")
+                if code in ("InvalidParameter", "InvalidApiKey", "InvalidInput", "AccessDenied",
+                            "Arrearage", "ModelNotFound", "DataInspectionFailed", "Throttling"):
+                    details["provider_code"] = code
+            except (ValueError, AttributeError, OSError):
+                pass
+            return details
+        current = current.__cause__ or current.__context__
+    return {}
+
+
 def is_non_retryable_model_error(error: Exception) -> bool:
     """请求或账户配置错误不会因立即重试而恢复。"""
     seen = set()
@@ -321,7 +341,7 @@ class QwenClient:
             tracker = _usage_tracker.get()
             if tracker is not None and tracker.remaining_seconds() <= 0:
                 tracker.time_budget_exceeded = True
-            raise QwenAPIError(f"HTTP request failed: {e}")
+            raise QwenAPIError("模型接口请求失败") from e
 
         try:
             obj = json.loads(raw)
@@ -406,11 +426,11 @@ class OpenAICompatibleClient:
             tracker = _usage_tracker.get()
             if tracker is not None and tracker.remaining_seconds() <= 0:
                 tracker.time_budget_exceeded = True
-            raise QwenAPIError(f"兼容模型接口请求失败: {exc}") from exc
+            raise QwenAPIError("兼容模型接口请求失败") from exc
         try:
             content = result["choices"][0]["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
-            raise QwenAPIError(f"兼容模型接口响应格式异常: {result}") from exc
+            raise QwenAPIError("兼容模型接口响应格式异常") from exc
         if not isinstance(content, str):
             raise QwenAPIError("兼容模型接口未返回文本内容")
         answer = content.strip()

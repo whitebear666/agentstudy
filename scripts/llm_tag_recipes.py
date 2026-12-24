@@ -8,7 +8,6 @@ import json
 import os
 import sys
 import tempfile
-from urllib.error import HTTPError
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -16,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from llm_qwen import QwenAPIError, get_qwen_client, track_model_usage
+from llm_qwen import QwenAPIError, get_qwen_client, safe_model_error_details, track_model_usage
 from scripts.tag_recipes import infer_tags, load_json, save_json
 from tools import resolve_project_path
 
@@ -67,17 +66,12 @@ def tag_recipes(recipes: List[Dict[str, Any]], client: Any) -> List[Dict[str, An
             recipe["quality_tags"] = fallback_quality
             recipe["quality_tag_status"] = "rule_fallback"
             recipe["quality_tag_error"] = type(exc).__name__
-            cause = exc.__cause__ or exc.__context__
-            if isinstance(cause, HTTPError):
-                recipe["quality_tag_http_status"] = cause.code
-                try:
-                    code = json.loads(cause.read(8192)).get("code", "")
-                    if code in ("InvalidParameter", "InvalidApiKey", "InvalidInput", "AccessDenied",
-                                "Arrearage", "ModelNotFound", "DataInspectionFailed", "Throttling"):
-                        recipe["quality_tag_provider_code"] = code
-                except (ValueError, AttributeError, OSError):
-                    pass
-            elif cause is not None:
+            details = safe_model_error_details(exc)
+            if "http_status" in details:
+                recipe["quality_tag_http_status"] = details["http_status"]
+                if "provider_code" in details:
+                    recipe["quality_tag_provider_code"] = details["provider_code"]
+            elif (cause := exc.__cause__ or exc.__context__) is not None:
                 recipe["quality_tag_cause"] = type(cause).__name__
             if isinstance(exc, QwenAPIError) and "预算" in str(exc):
                 budget_stopped = True
