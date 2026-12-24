@@ -30,3 +30,19 @@ def test_resume_reuses_success_and_retries_failed_record(tmp_path):
         tag_with_checkpoint(recipes[:-1], second, checkpoint, resume=True)
     with pytest.raises(FileExistsError):
         tag_with_checkpoint(recipes, second, checkpoint)
+
+
+def test_resume_rejects_changed_model_or_endpoint(tmp_path):
+    recipes = [{"name": "蒸蛋", "ingredients": {}, "steps": []}]
+    checkpoint = tmp_path / "checkpoint.json"
+    first = Client()
+    first.model, first.base_url = "model-a", "https://example.test/v1"
+    tag_with_checkpoint(recipes, first, checkpoint)
+    second = Client()
+    second.model, second.base_url = "model-b", first.base_url
+    with pytest.raises(ValueError, match="模型"):
+        tag_with_checkpoint(recipes, second, checkpoint, resume=True)
+    second.model, second.base_url = first.model, "https://other.test/v1"
+    with pytest.raises(ValueError, match="模型"):
+        tag_with_checkpoint(recipes, second, checkpoint, resume=True)
+    assert second.calls == 0

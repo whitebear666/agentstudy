@@ -92,20 +92,28 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
     """只复用同一输入中已成功的模型标注；失败项可在续跑时重试。"""
     fingerprint = hashlib.sha256(json.dumps(recipes, ensure_ascii=False, sort_keys=True,
                                            separators=(",", ":")).encode("utf-8")).hexdigest()
+    # Bind resume to both the labeling contract and provider configuration, never the key.
+    identity = {"contract_sha256": hashlib.sha256(SYSTEM.encode("utf-8")).hexdigest(),
+                "schema_version": 1, "model": {
+                    "model": getattr(client, "model", None),
+                    "endpoint_sha256": hashlib.sha256(str(getattr(client, "base_url", "")).encode("utf-8")).hexdigest(),
+                }}
     completed = {}
     if checkpoint.exists():
         if not resume:
             raise FileExistsError("检查点已存在，请使用 --resume 或选择新输出路径")
         saved = json.loads(checkpoint.read_text(encoding="utf-8"))
-        if saved.get("input_sha256") != fingerprint or not isinstance(saved.get("completed"), dict):
-            raise ValueError("检查点与当前输入不匹配")
+        if (saved.get("input_sha256") != fingerprint or saved.get("label_identity") != identity
+                or not isinstance(saved.get("completed"), dict)):
+            raise ValueError("检查点与当前输入、模型或标注规范不匹配，请使用新输出路径")
         completed = saved["completed"]
         for index, item in completed.items():
             if (not index.isdigit() or not 0 <= int(index) < len(recipes) or not isinstance(item, dict)
                     or item.get("quality_tag_status") != "model"
                     or item.get("name") != recipes[int(index)].get("name")):
                 raise ValueError("检查点记录无效")
-            _validate_tags(item.get("quality_tags"))
+            tags = _validate_tags(item.get("quality_tags"))
+            completed[index] = {**recipes[int(index)], "quality_tags": tags, "quality_tag_status": "model"}
     attempted = 0
     for index, recipe in enumerate(recipes):
         if str(index) in completed:
@@ -118,7 +126,7 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
             # 失败不标记完成，保留检查点供下次续跑。
             break
         completed[str(index)] = result
-        _write_checkpoint(checkpoint, {"input_sha256": fingerprint, "completed": completed})
+        _write_checkpoint(checkpoint, {"input_sha256": fingerprint, "label_identity": identity, "completed": completed})
     return [completed.get(str(i), {**recipe, "quality_tag_status": "pending"})
             for i, recipe in enumerate(recipes)], attempted, len(completed)
 
