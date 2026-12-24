@@ -548,10 +548,12 @@ class GroceryMealAgent:
         fridge_path = fridge_path or str(ROOT / "data" / "fridge.json")
         fridge = {}
         pantry = {}
-        try:
-            fridge = self.read_json.run(fridge_path)
-        except Exception:
-            fridge = {}
+        # 显式传入账号库存时，不混入旧版共享冰箱（包括空库存）。
+        if pantry_data is None:
+            try:
+                fridge = self.read_json.run(fridge_path)
+            except Exception:
+                fridge = {}
         if pantry_data is not None:
             pantry = pantry_data
         else:
