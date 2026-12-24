@@ -25,6 +25,7 @@ from tools import ROOT, ReadJsonTool, WriteJsonTool, WriteTextTool
 from skills.meal_composer import MealComposerSkill, CandidateMeal
 from skills.cooking_profile import build_mealset_timeline, build_recipe_meta, mealset_total_time, stars
 from skills.recipe_quality import clean_recipe_object, pantry_expiry_priority, pantry_match_score
+from skills.ingredient_normalizer import normalize_shopping
 
 DEFAULT_RECIPE_DB = [
     Meal(
@@ -313,6 +314,12 @@ class GroceryMealAgent:
 
         return sorted(meals, key=score, reverse=True)
 
+    def _filter_known_spicy(self, meals: List[Meal], style: Optional[str]) -> List[Meal]:
+        """清淡餐不使用已知中辣或重辣菜，未知辣度仍保留为未知。"""
+        if not style or "清淡" not in style:
+            return meals
+        return [m for m in meals if _tag_str(self.recipe_meta.get(m.name, {}), "spicy") not in ("medium", "hot")]
+
     def _avoid_recent_and_feedback(self, meals: List[Meal], recent: Optional[List[str]], disliked: Optional[List[str]]) -> List[Meal]:
         recent_terms = [item.strip() for item in (recent or []) if str(item).strip()]
         disliked_terms = [item.strip() for item in (disliked or []) if str(item).strip()]
@@ -568,9 +575,11 @@ class GroceryMealAgent:
         )
 
         # 再分池（按 meal_type 标签）
-        breakfast_pool = self._pool(meals_breakfast, "breakfast")
-        lunch_pool = self._pool(meals_lunch, "dinner")  # lunch 也用"正餐"标签池
-        dinner_pool = self._pool(meals_dinner, "dinner")
+        breakfast_pool = self._filter_known_spicy(self._pool(meals_breakfast, "breakfast"), breakfast_style)
+        lunch_pool = self._filter_known_spicy(self._pool(meals_lunch, "dinner"), lunch_style)
+        dinner_pool = self._filter_known_spicy(self._pool(meals_dinner, "dinner"), dinner_style)
+        if not all((breakfast_pool, lunch_pool, dinner_pool)):
+            raise ValueError("没有符合清淡要求的餐次菜谱，请调整偏好或补充菜谱")
 
         for pool_name, pool in (("breakfast", breakfast_pool), ("lunch", lunch_pool), ("dinner", dinner_pool)):
             ranked_names = (candidate_rankings or {}).get(pool_name, [])
@@ -668,7 +677,7 @@ class GroceryMealAgent:
             add_mealset(dp.lunch)
             add_mealset(dp.dinner)
 
-        return day_plans, need
+        return day_plans, normalize_shopping(need)
 
     def render_markdown(self, prefs: UserPrefs, plans: List[DayPlan]) -> str:
         lines: List[str] = []
