@@ -267,6 +267,7 @@ def run_menu_graph(
         }
     )
     agent.last_execution_trace = result.get("execution_trace", [])
+    agent.last_proposal_status = result.get("proposal_status", "disabled")
     return result["plans"], result["shopping"]
 
 
