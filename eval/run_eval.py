@@ -5,7 +5,6 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
-import random
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -45,6 +44,22 @@ def spicy_level(tags):
     return {"none": 0, "mild": 1, "medium": 2, "hot": 3}.get(value) if isinstance(value, str) else None
 
 
+def light_spice_counts(plans, prefs):
+    violations = known = unknown = 0
+    for day in plans:
+        for kind in MEALS:
+            if prefs.cuisine != "清淡" and not (kind == "dinner" and prefs.dinner_style == "清淡"):
+                continue
+            for meal in dishes(getattr(day, kind)):
+                level = spicy_level(meal.tags)
+                if level is None:
+                    unknown += 1
+                else:
+                    known += 1
+                    violations += level >= 2
+    return [violations, known], unknown
+
+
 def evaluate_case(case, seed):
     prefs = UserPrefs(**case["input"])
     pantry = {p["name"]: p for p in case.get("pantry", [])}
@@ -61,7 +76,7 @@ def evaluate_case(case, seed):
     checks = {}
     all_dishes = []
     unknown_days = 0
-    unknown_spice = 0
+    counts["light_spicy"], unknown_spice = light_spice_counts(plans, prefs)
     calorie_deviation = []
     for day in plans:
         unknown = nutrition.unknown_ingredients(day)
@@ -90,14 +105,6 @@ def evaluate_case(case, seed):
     violations = sum(any(term in m.name or any(term in k for k in m.ingredients) for term in avoid) for m in all_dishes)
     if avoid:
         counts["avoid_menus"] = [int(violations > 0), 1]
-    if prefs.cuisine == "清淡" or prefs.dinner_style == "清淡":
-        for m in all_dishes:
-            level = spicy_level(m.tags)
-            if level is not None:
-                counts["light_spicy"][0] += level >= 2
-                counts["light_spicy"][1] += 1
-            else:
-                unknown_spice += 1
     # Keep regression fixtures separate from measured planner output.
     fixture = case.get("fixture")
     fixture_items = {

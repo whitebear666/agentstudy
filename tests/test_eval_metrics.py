@@ -1,5 +1,5 @@
-from eval.run_eval import dishes, rate, spicy_level
-from models import Meal, MealSet
+from eval.run_eval import dishes, rate, spicy_level, light_spice_counts
+from models import DayPlan, Meal, MealSet, UserPrefs
 from skills.ingredient_normalizer import normalize_shopping
 
 
@@ -13,6 +13,14 @@ def test_spice_labels_preserve_unknowns():
     assert spicy_level({"spicy": "none"}) == 0
     assert spicy_level({"spicy": "unknown"}) is None
     assert spicy_level({"spicy_level": True}) is None
+
+
+def test_dinner_light_does_not_score_other_meals():
+    hot = Meal("辣菜", {}, [], tags={"spicy": "hot"})
+    unknown = Meal("未知菜", {}, [], tags={"spicy": "unknown"})
+    day = DayPlan(1, MealSet(hot), MealSet(hot), MealSet(unknown))
+    assert light_spice_counts([day], UserPrefs(dinner_style="清淡")) == ([0, 0], 1)
+    assert light_spice_counts([day], UserPrefs(cuisine="清淡")) == ([2, 2], 1)
 
 
 def test_dishes_include_extras_without_empty_slots():
