@@ -12,6 +12,8 @@
 
 ## 2. 复核标签抽样
 
+现有 50 条记录的食材和步骤见 [抽检证据](tag_audit_evidence.md)，与 CSV 按菜名对应。重新生成时运行 `python scripts/tag_audit_evidence.py --output <新文件路径>`；脚本拒绝覆盖已有文件，遇到重名会提示人工定位。
+
 打开 `docs/label_audit.md` 或 `eval/tag_audit.csv`。CSV 固定种子抽取 50 条；自动标签仅供对照，不要复制进人工栏。
 
 - 辣度：`0` 无辣、`1` 微辣、`2` 中辣、`3` 重辣；无法判断写 `未知`。
