@@ -169,6 +169,24 @@ def clean_recipe_object(obj: dict) -> Optional[dict]:
     cleaned["ingredients"] = ingredients
     cleaned["steps"] = steps
     cleaned["tags"] = infer_quality_tags(name, ingredients, steps, obj.get("tags") if isinstance(obj.get("tags"), dict) else {})
+    # 模型标签只在来源明确且字段有效时参与排序；已知较高辣度不能被覆盖。
+    quality = obj.get("quality_tags")
+    if obj.get("quality_tag_status") == "model" and isinstance(quality, dict):
+        tags = cleaned["tags"]
+        level = quality.get("spicy_level")
+        levels = {"none": 0, "mild": 1, "medium": 2, "hot": 3}
+        if type(level) is int and 0 <= level <= 3:
+            effective = max(level, levels.get(tags.get("spicy"), 0))
+            tags["spicy"] = ("none", "mild", "medium", "hot")[effective]
+        types = quality.get("meal_types")
+        if isinstance(types, list) and types and all(t in ("breakfast", "lunch", "dinner") for t in types):
+            tags["meal_type"] = sorted(set(types))
+        if quality.get("diet_type") in ("meat", "vegetarian", "mixed", "unknown"):
+            tags["quality_diet_type"] = quality["diet_type"]
+        roles = quality.get("dish_role")
+        if isinstance(roles, list) and all(r in ("main", "side", "staple", "soup", "snack", "unknown") for r in roles):
+            tags["quality_dish_role"] = list(roles)
+        tags["quality_source"] = "model"
     return cleaned
 
 

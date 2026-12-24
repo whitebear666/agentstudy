@@ -168,8 +168,14 @@ class GroceryMealAgent:
         self.recipe_meta: Dict[str, dict] = {}
         self.last_schedule_notes: List[str] = []
 
+        from llm_qwen import get_config_value
+
+        configured_recipes = get_config_value("MEAL_AGENT_RECIPE_FILE")
+        primary = (ROOT / configured_recipes).resolve() if configured_recipes else ROOT / "data" / "recipes_tagged.json"
+        if configured_recipes and not primary.is_file():
+            raise ValueError("配置的菜谱文件不存在")
         self._load_recipes_with_fallback(
-            primary_path=str(ROOT / "data" / "recipes_tagged.json"),
+            primary_path=str(primary),
             fallback_path=str(ROOT / "data" / "recipes.json"),
         )
 
@@ -182,8 +188,11 @@ class GroceryMealAgent:
             if meals:
                 self.recipe_db, self.recipe_meta = meals, meta
                 return
+            if primary_path != str(ROOT / "data" / "recipes_tagged.json"):
+                raise ValueError("配置的菜谱文件不包含有效菜谱")
         except Exception:
-            pass
+            if primary_path != str(ROOT / "data" / "recipes_tagged.json"):
+                raise ValueError("配置的菜谱文件无效") from None
 
         try:
             raw = self.read_json.run(fallback_path)
