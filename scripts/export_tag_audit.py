@@ -39,8 +39,10 @@ def select_audit_cases(recipes: List[Dict[str, Any]], count: int = 50, seed: int
     return sorted(selected, key=lambda recipe: str(recipe.get("name", "")))
 
 
-def export_audit(recipes: List[Dict[str, Any]], output: Path, count: int = 50, seed: int = 20261222):
+def export_audit(recipes: List[Dict[str, Any]], output: Path, count: int = 50, seed: int = 20261222, force: bool = False):
     rows = select_audit_cases(recipes, count, seed)
+    if output.exists() and output.stat().st_size and not force:
+        raise FileExistsError(f"审核文件已存在，拒绝覆盖：{output}")
     output.parent.mkdir(parents=True, exist_ok=True)
     columns = ["菜名", "标签来源", "自动辣度0-3", "自动餐次", "自动荤素", "自动菜品角色", "自动难度", "自动时间分钟", "时间来源", "自动做法", "人工辣度0-3", "人工餐次", "人工荤素", "人工菜品角色", "人工难度", "人工时间分钟", "审核备注"]
     with output.open("w", encoding="utf-8-sig", newline="") as stream:
@@ -100,12 +102,15 @@ def main():
     parser.add_argument("--markdown", type=Path, default=ROOT / "docs" / "label_audit.md")
     parser.add_argument("--count", type=int, default=50)
     parser.add_argument("--seed", type=int, default=20261222)
+    parser.add_argument("--force", action="store_true", help="明确允许覆盖已有抽查 CSV 和 Markdown")
     args = parser.parse_args()
     input_path = resolve_project_path(args.input)
     output_path = resolve_project_path(args.output)
     markdown_path = resolve_project_path(args.markdown)
+    if not args.force and any(p.exists() and p.stat().st_size for p in (output_path, markdown_path)):
+        parser.error("审核文件已存在；为保护人工意见，请使用新路径或显式指定 --force")
     recipes = json.loads(input_path.read_text(encoding="utf-8"))
-    print(f"已导出 {export_audit(recipes, output_path, args.count, args.seed)} 条抽查记录：{output_path}")
+    print(f"已导出 {export_audit(recipes, output_path, args.count, args.seed, args.force)} 条抽查记录：{output_path}")
     export_audit_markdown(recipes, markdown_path, args.count, args.seed)
 
 

@@ -1,8 +1,19 @@
 import csv
 from pathlib import Path
 
+import pytest
+
 from scripts.export_tag_audit import _spicy_level, export_audit, export_audit_markdown, select_audit_cases
 from tools import resolve_project_path
+
+
+def test_existing_review_csv_is_protected(tmp_path):
+    path = tmp_path / "audit.csv"
+    path.write_text("人工意见", encoding="utf-8")
+    with pytest.raises(FileExistsError):
+        export_audit([], path)
+    assert path.read_text(encoding="utf-8") == "人工意见"
+    export_audit([], path, force=True)
 
 
 def test_relative_project_paths_ignore_terminal_working_directory(tmp_path, monkeypatch):
