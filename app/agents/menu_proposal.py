@@ -16,7 +16,7 @@ class MenuProposalError(ValueError):
         super().__init__("菜单候选建议失败")
 
 
-def propose_recipe_rankings(agent: Any, prefs: Any, client: Any) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
+def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
     registry = AgentToolRegistry(user_id=None, recipes=agent.recipe_db)
     registry.searched_recipe_names.clear()
@@ -33,6 +33,9 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any) -> Tuple[Dict[s
             ) if key in safe_status
         },
     }
+    if validation_feedback:
+        # Do not send raw validation errors: they can contain private recipe text.
+        context["previous_validation"] = "结构校验未通过，请重新排序以满足餐次数量和荤素约束"
     task = (
         "为菜单候选菜谱排序。先调用 search_recipes，分别查询 breakfast、dinner（午餐可复用 dinner）餐次，"
         "可按口味或菜系再搜索。最终必须只返回 JSON："

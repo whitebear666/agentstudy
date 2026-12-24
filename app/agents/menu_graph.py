@@ -60,7 +60,8 @@ def _propose_menu(state: MenuPlanState) -> Dict[str, Any]:
         from app.agents.menu_proposal import propose_recipe_rankings
 
         rankings, detail_trace = propose_recipe_rankings(
-            state["agent"], state["prefs"], get_qwen_client()
+            state["agent"], state["prefs"], get_qwen_client(),
+            validation_feedback=state.get("quality_error"),
         )
         return {"candidate_rankings": rankings, "proposal_status": "applied",
                 "detail_trace": detail_trace}
@@ -105,7 +106,7 @@ def _validate_plan(state: MenuPlanState) -> Dict[str, Any]:
 
 
 def _prepare_retry(state: MenuPlanState) -> Dict[str, Any]:
-    return {"quality_error": None, "retry_available": False}
+    return {"retry_available": False}
 
 
 def _reject_invalid_plan(state: MenuPlanState) -> Dict[str, Any]:
@@ -207,7 +208,10 @@ def build_menu_graph():
         _quality_route,
         {"continue": "nutrition_analysis", "retry": "prepare_retry", "reject": "reject_invalid_plan"},
     )
-    graph.add_edge("prepare_retry", "generate_plan")
+    graph.add_conditional_edges(
+        "prepare_retry", lambda state: "propose" if state.get("enable_llm_proposal") else "local",
+        {"propose": "llm_proposal", "local": "generate_plan"},
+    )
     graph.add_edge("reject_invalid_plan", END)
     graph.add_edge("nutrition_analysis", "budget_analysis")
     graph.add_edge("budget_analysis", "persist_plan")

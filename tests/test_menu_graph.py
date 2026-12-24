@@ -5,6 +5,22 @@ import json
 import pytest
 
 
+def test_retry_returns_safe_validation_feedback_to_proposal(monkeypatch):
+    calls = []
+
+    def proposal(agent, prefs, client, validation_feedback=None):
+        calls.append(validation_feedback)
+        return {"breakfast": ["西红柿炒蛋"]}, []
+
+    monkeypatch.setattr("llm_qwen.get_qwen_client", lambda: object())
+    monkeypatch.setattr("app.agents.menu_proposal.propose_recipe_rankings", proposal)
+    agent = FakeAgent([_plan()], {})
+    build_menu_graph().invoke({"agent": agent, "prefs": UserPrefs(days=1),
+                               "enable_llm_proposal": True, "save_output": False,
+                               "quality_error": "private details"})
+    assert calls == ["private details"]
+
+
 def test_replay_does_not_enable_model_from_environment(monkeypatch):
     from app.agents.menu_graph import replay_menu_graph
 
