@@ -112,6 +112,7 @@ def evaluate_case(case, seed):
     unknown_days = 0
     counts["light_spicy"], unknown_spice = light_spice_counts(plans, prefs)
     calorie_deviation = []
+    nutrition_checks = []
     for day in plans:
         unknown = nutrition.unknown_ingredients(day)
         unknown_days += bool(unknown)
@@ -119,6 +120,11 @@ def evaluate_case(case, seed):
             target = nutrition.GOAL_CONFIG[prefs.health_goal]["daily_calories"] * prefs.people
             calories = nutrition.calculate_day_nutrition(day)["total"].calories
             calorie_deviation.append(max(0, abs(calories - target) - 200 * prefs.people))
+            nutrition_checks.append({"day": day.day_index, "status": "estimated",
+                                     "calories_per_person": round(calories / prefs.people, 1),
+                                     "protein_per_person": round(nutrition.calculate_day_nutrition(day)["total"].protein / prefs.people, 1)})
+        elif prefs.health_goal in nutrition.GOAL_CONFIG:
+            nutrition_checks.append({"day": day.day_index, "status": "insufficient_data", "unknown": unknown})
         for kind in MEALS:
             items = dishes(getattr(day, kind))
             all_dishes.extend(items)
@@ -175,6 +181,7 @@ def evaluate_case(case, seed):
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": 0,
             "counts": dict(counts), "checks": checks, "unknown_spice_dishes": unknown_spice, "unknown_nutrition_days": unknown_days,
             "calorie_deviation": calorie_deviation, "fixture_checks": fixture_checks,
+            "nutrition_checks": nutrition_checks,
             "estimated_cost": cost}
 
 
