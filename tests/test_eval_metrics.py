@@ -1,4 +1,4 @@
-from eval.run_eval import dishes, rate
+from eval.run_eval import dishes, rate, spicy_level
 from models import Meal, MealSet
 from skills.ingredient_normalizer import normalize_shopping
 
@@ -6,6 +6,13 @@ from skills.ingredient_normalizer import normalize_shopping
 def test_rates_do_not_invent_empty_denominators():
     assert rate(0, 0) is None
     assert rate(1, 4) == 0.25
+
+
+def test_spice_labels_preserve_unknowns():
+    assert spicy_level({"spicy": "medium"}) == 2
+    assert spicy_level({"spicy": "none"}) == 0
+    assert spicy_level({"spicy": "unknown"}) is None
+    assert spicy_level({"spicy_level": True}) is None
 
 
 def test_dishes_include_extras_without_empty_slots():

@@ -16,7 +16,9 @@ import yaml
 from agent import GroceryMealAgent
 from models import UserPrefs
 from scripts.check_eval_case_review import check_review
-from skills.ingredient_normalizer import normalize_shopping
+from skills.ingredient_normalizer import (
+    ALIASES, NON_INGREDIENTS, NON_INGREDIENT_PATTERNS, normalize_shopping,
+)
 from skills.meal_classifier import MealClassifierSkill
 from skills.nutrition_calculator import NutritionCalculator
 from skills.price_fetcher import PriceFetcher
@@ -35,6 +37,14 @@ def rate(bad, total):
     return round(bad / total, 4) if total else None
 
 
+def spicy_level(tags):
+    """Return a known spice level, or None for unlabelled recipes."""
+    value = tags.get("spicy_level", tags.get("spicy"))
+    if type(value) is int and 0 <= value <= 3:
+        return value
+    return {"none": 0, "mild": 1, "medium": 2, "hot": 3}.get(value) if isinstance(value, str) else None
+
+
 def evaluate_case(case, seed):
     prefs = UserPrefs(**case["input"])
     pantry = {p["name"]: p for p in case.get("pantry", [])}
@@ -51,6 +61,7 @@ def evaluate_case(case, seed):
     checks = {}
     all_dishes = []
     unknown_days = 0
+    unknown_spice = 0
     calorie_deviation = []
     for day in plans:
         unknown = nutrition.unknown_ingredients(day)
@@ -81,23 +92,30 @@ def evaluate_case(case, seed):
         counts["avoid_menus"] = [int(violations > 0), 1]
     if prefs.cuisine == "清淡" or prefs.dinner_style == "清淡":
         for m in all_dishes:
-            level = m.tags.get("spicy_level", m.tags.get("spicy"))
-            if isinstance(level, (int, float)):
+            level = spicy_level(m.tags)
+            if level is not None:
                 counts["light_spicy"][0] += level >= 2
                 counts["light_spicy"][1] += 1
-    # Fixtures are independent inputs to the normalizer, not forced planner outputs.
+            else:
+                unknown_spice += 1
+    # Keep regression fixtures separate from measured planner output.
     fixture = case.get("fixture")
     fixture_items = {
         "shopping_contains_pot_and_bowl": {"锅": "1个", "碗": "1个", "盐": "1g"},
         "shopping_contains_water_and_image_url": {"水": "1L", "https://example.com/image.png": "1个"},
         "shopping_contains_salt_synonyms": {"盐": "1g", "食盐": "1g", "食用盐": "1g"},
     }
+    fixture_checks = {}
     if isinstance(fixture, str) and fixture in fixture_items:
-        shopping = normalize_shopping(fixture_items[fixture])
+        cleaned = normalize_shopping(fixture_items[fixture])
+        fixture_checks[fixture] = cleaned == {
+            "shopping_contains_pot_and_bowl": {"盐": "1g"},
+            "shopping_contains_water_and_image_url": {},
+            "shopping_contains_salt_synonyms": {"盐": "3g"},
+        }[fixture]
     normalized = normalize_shopping(shopping)
-    counts["shopping_pollution"] = [len(set(shopping) - set(normalized)), len(shopping)]
-    counts["shopping_duplicates"] = [max(0, len(normalized) - len(set(normalized))), len(normalized)]
-    from skills.ingredient_normalizer import ALIASES
+    counts["shopping_pollution"] = [sum(not k.strip() or k.strip() in NON_INGREDIENTS or
+        any(p.search(k.strip()) for p in NON_INGREDIENT_PATTERNS) for k in shopping), len(shopping)]
     counts["shopping_duplicates"] = [len(shopping) - len({ALIASES.get(k, k) for k in shopping}), len(shopping)]
     fetcher = PriceFetcher()
     cost = 0.0
@@ -122,8 +140,9 @@ def evaluate_case(case, seed):
     checks["days"] = len(plans) == prefs.days
     checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": 0,
-            "counts": dict(counts), "checks": checks, "unknown_nutrition_days": unknown_days,
-            "calorie_deviation": calorie_deviation, "estimated_cost": round(cost, 2) if priced else None}
+            "counts": dict(counts), "checks": checks, "unknown_spice_dishes": unknown_spice, "unknown_nutrition_days": unknown_days,
+            "calorie_deviation": calorie_deviation, "fixture_checks": fixture_checks,
+            "estimated_cost": round(cost, 2) if priced else None}
 
 
 def main():
@@ -149,6 +168,7 @@ def main():
     report = {"seed": args.seed, "mode": "local", "cases_sha256": hashlib.sha256(CASES.read_bytes()).hexdigest(),
               "mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
               "unknown_nutrition_days": sum(r["unknown_nutrition_days"] for r in results),
+              "unknown_spice_dishes": sum(r["unknown_spice_dishes"] for r in results),
               "metrics": metrics, "average_seconds": sum(r["seconds"] for r in results) / len(results),
               "model_tokens": 0, "results": results}
     directory = ROOT / "eval/reports"
