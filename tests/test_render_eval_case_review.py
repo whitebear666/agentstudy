@@ -13,12 +13,15 @@ def test_review_renderer_includes_all_cases_without_running_them():
     markdown = render_review(source)
 
     assert markdown.startswith("# 阶段一评测用例审核清单")
-    assert "共 41 条" in markdown
+    import yaml
+
+    cases = yaml.safe_load(source.read_text(encoding="utf-8"))["cases"]
+    assert f"共 {len(cases)} 条" in markdown
     assert "`taste-light-known-spicy-regression`" in markdown
     assert "水煮肉片" in markdown
     assert "`shopping-synonym-salt`" in markdown
     assert "canonical_salt_occurs_once" in markdown
-    assert markdown.count("审核状态：待审核") == 41
+    assert markdown.count("审核状态：待审核") == len(cases)
 
 
 def test_review_renderer_rejects_duplicate_ids(tmp_path):
