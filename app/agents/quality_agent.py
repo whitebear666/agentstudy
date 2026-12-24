@@ -24,6 +24,7 @@ class MenuQualityAgent:
         if len(plans) != expected_days:
             raise ValueError(f"菜单天数校验失败：期望 {expected_days} 天，实际 {len(plans)} 天")
         indexes = [plan.day_index for plan in plans]
+        avoid = [str(term).strip() for term in (prefs.avoid or []) if str(term).strip()]
         if len(set(indexes)) != len(indexes):
             raise ValueError("菜单包含重复的日期序号")
         if sorted(indexes) != list(range(1, expected_days + 1)):
@@ -43,6 +44,8 @@ class MenuQualityAgent:
                 for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras):
                     if meal is None:
                         continue
+                    if any(term in meal.name or any(term in name for name in meal.ingredients) for term in avoid):
+                        raise ValueError("菜单包含忌口食材")
                     if not meal.name.strip() or not meal.ingredients or not meal.steps:
                         raise ValueError(f"菜品信息不完整：{meal.name or '未命名菜品'}")
                     if any(

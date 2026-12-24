@@ -53,6 +53,13 @@ from app.agents.menu_graph import analyze_menu_artifacts, build_menu_graph, repl
 from models import DayPlan, Meal, MealSet, RecipeMeta, UserPrefs
 from skills.budget_enforcer import BudgetEnforcerSkill
 from skills.shopping_list_optimizer import ShoppingListOptimizer
+
+
+def test_quality_rejects_avoided_ingredient_even_after_planning():
+    from app.agents.quality_agent import MenuQualityAgent
+
+    with pytest.raises(ValueError, match="忌口"):
+        MenuQualityAgent().run(UserPrefs(days=1, avoid=["西红柿"]), [_plan()], {})
 from skills.price_fetcher import PriceFetcher
 
 
