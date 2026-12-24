@@ -37,3 +37,31 @@ def test_orchestrators_retry_invalid_plan(runner):
     nodes = [s["node"] for s in agent.last_execution_trace]
     assert nodes.count("generate_plan") == 2
     assert "prepare_retry" in nodes
+
+
+@pytest.mark.parametrize("runner", [run_manual_menu, run_menu_graph])
+def test_model_quality_failure_falls_back_to_local(runner, monkeypatch):
+    monkeypatch.setenv("MEAL_AGENT_PLAN_RETRIES", "0")
+    monkeypatch.setattr("llm_qwen.get_qwen_client", lambda: object())
+    monkeypatch.setattr("app.agents.menu_proposal.propose_recipe_rankings",
+                        lambda *args, **kwargs: ({"dinner": ["测试"]}, []))
+
+    class FailingProposalAgent(GroceryMealAgent):
+        def plan(self, prefs, pantry_data=None, retry_index=0, candidate_rankings=None):
+            if candidate_rankings:
+                return [], {}
+            return super().plan(prefs, pantry_data=pantry_data, retry_index=retry_index,
+                                candidate_rankings=candidate_rankings)
+
+    agent = FailingProposalAgent(seed=42)
+    plans, _ = runner(agent, UserPrefs(people=2, days=1), save_output=False,
+                      pantry_data={}, enable_llm_proposal=True)
+    assert len(plans) == 1
+    assert agent.last_proposal_status == "fallback"
+    assert "local_fallback" in [step["node"] for step in agent.last_execution_trace]
+
+
+def test_invalid_retry_configuration_is_rejected(monkeypatch):
+    monkeypatch.setenv("MEAL_AGENT_PLAN_RETRIES", "99")
+    with pytest.raises(ValueError, match="重试次数"):
+        run_manual_menu(GroceryMealAgent(), UserPrefs(days=1))

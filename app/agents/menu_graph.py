@@ -39,9 +39,13 @@ class MenuPlanState(TypedDict, total=False):
     candidate_rankings: Optional[Dict[str, List[str]]]
     proposal_status: str
     enable_llm_proposal: bool
+    local_fallback: bool
+    max_retries: int
 
 
 def _validate_request(state: MenuPlanState) -> Dict[str, Any]:
+    from llm_qwen import get_config_value
+
     prefs = state["prefs"]
     people = int(prefs.people)
     days = int(prefs.days)
@@ -49,7 +53,13 @@ def _validate_request(state: MenuPlanState) -> Dict[str, Any]:
         raise ValueError("用餐人数必须为1到10人")
     if not 1 <= days <= 14:
         raise ValueError("规划天数必须为1到14天")
-    return {}
+    try:
+        retries = int(get_config_value("MEAL_AGENT_PLAN_RETRIES", str(MAX_PLAN_RETRIES)))
+    except ValueError:
+        raise ValueError("菜单重试次数必须为0到2") from None
+    if not 0 <= retries <= MAX_PLAN_RETRIES:
+        raise ValueError("菜单重试次数必须为0到2")
+    return {"max_retries": retries}
 
 
 def _propose_menu(state: MenuPlanState) -> Dict[str, Any]:
@@ -93,10 +103,11 @@ def _validate_plan(state: MenuPlanState) -> Dict[str, Any]:
             state["prefs"], state.get("plans", []), state.get("shopping", {})
         )
         report["retry_count"] = state.get("generation_attempt", 0)
+        report["local_fallback"] = state.get("local_fallback", False)
         return {"quality_report": report, "quality_error": None, "retry_available": False}
     except ValueError as exc:
         attempt = state.get("generation_attempt", 0)
-        can_retry = attempt < MAX_PLAN_RETRIES
+        can_retry = attempt < state.get("max_retries", MAX_PLAN_RETRIES)
         return {
             "quality_report": {"valid": False},
             "quality_error": str(exc),
@@ -116,7 +127,16 @@ def _reject_invalid_plan(state: MenuPlanState) -> Dict[str, Any]:
 def _quality_route(state: MenuPlanState) -> str:
     if not state.get("quality_error"):
         return "continue"
-    return "retry" if state.get("retry_available") else "reject"
+    if state.get("retry_available"):
+        return "retry"
+    if state.get("proposal_status") == "applied" and not state.get("local_fallback"):
+        return "fallback"
+    return "reject"
+
+
+def _local_fallback(state: MenuPlanState) -> Dict[str, Any]:
+    return {"candidate_rankings": None, "proposal_status": "fallback", "local_fallback": True,
+            "generation_attempt": 0, "quality_error": None, "retry_available": False}
 
 
 def _analyze_nutrition(state: MenuPlanState) -> Dict[str, Any]:
@@ -192,6 +212,7 @@ def build_menu_graph():
         "generate_plan": _generate_plan,
         "quality_check": _validate_plan,
         "prepare_retry": _prepare_retry,
+        "local_fallback": _local_fallback,
         "reject_invalid_plan": _reject_invalid_plan,
         "nutrition_analysis": _analyze_nutrition,
         "budget_analysis": _analyze_budget,
@@ -206,17 +227,18 @@ def build_menu_graph():
     graph.add_conditional_edges(
         "quality_check",
         _quality_route,
-        {"continue": "nutrition_analysis", "retry": "prepare_retry", "reject": "reject_invalid_plan"},
+        {"continue": "nutrition_analysis", "retry": "prepare_retry", "reject": "reject_invalid_plan", "fallback": "local_fallback"},
     )
     graph.add_conditional_edges(
-        "prepare_retry", lambda state: "propose" if state.get("enable_llm_proposal") else "local",
+        "prepare_retry", lambda state: "propose" if state.get("enable_llm_proposal") and not state.get("local_fallback") else "local",
         {"propose": "llm_proposal", "local": "generate_plan"},
     )
     graph.add_edge("reject_invalid_plan", END)
+    graph.add_edge("local_fallback", "generate_plan")
     graph.add_edge("nutrition_analysis", "budget_analysis")
     graph.add_edge("budget_analysis", "persist_plan")
     graph.add_edge("persist_plan", END)
-    return graph.compile()
+    return graph.compile().with_config({"recursion_limit": 80})
 
 
 def _traced_node(name, node):

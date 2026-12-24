@@ -2,7 +2,7 @@
 
 from app.agents.menu_graph import (
     _analyze_budget, _analyze_nutrition, _generate_plan, _persist_plan,
-    _prepare_retry, _propose_menu, _quality_route, _reject_invalid_plan,
+    _local_fallback, _prepare_retry, _propose_menu, _quality_route, _reject_invalid_plan,
     _traced_node, _validate_plan, _validate_request,
 )
 
@@ -27,10 +27,13 @@ def run_manual_menu(agent, prefs, *, pantry_data=None, enable_llm_proposal=False
         route = _quality_route(state)
         if route == "continue":
             break
+        if route == "fallback":
+            step("local_fallback", _local_fallback)
+            continue
         if route == "reject":
             step("reject_invalid_plan", _reject_invalid_plan)
         step("prepare_retry", _prepare_retry)
-        if enable_llm_proposal:
+        if enable_llm_proposal and not state.get("local_fallback"):
             step("llm_proposal", _propose_menu)
     step("nutrition_analysis", _analyze_nutrition)
     step("budget_analysis", _analyze_budget)
