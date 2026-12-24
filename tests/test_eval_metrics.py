@@ -1,5 +1,6 @@
-from eval.run_eval import dishes, rate, spicy_level, light_spice_counts
+from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches
 from models import DayPlan, Meal, MealSet, UserPrefs
+from skills.meal_classifier import MealClassifierSkill
 from skills.ingredient_normalizer import normalize_shopping
 
 
@@ -21,6 +22,16 @@ def test_dinner_light_does_not_score_other_meals():
     day = DayPlan(1, MealSet(hot), MealSet(hot), MealSet(unknown))
     assert light_spice_counts([day], UserPrefs(dinner_style="清淡")) == ([0, 0], 1)
     assert light_spice_counts([day], UserPrefs(cuisine="清淡")) == ([2, 2], 1)
+
+
+def test_structure_excludes_soup_and_staples():
+    meat = Meal("炒鸡肉", {"鸡肉": "200g"}, [])
+    veg = Meal("清炒白菜", {"白菜": "1个"}, [])
+    soup = Meal("鸡汤", {"鸡肉": "100g"}, [])
+    staple = Meal("米饭", {"大米": "100g"}, [])
+    mealset = MealSet(meat, side=veg, soup=soup, staple=staple)
+    prefs = UserPrefs(dish_count=2, meat_count=1, vegetable_count=1)
+    assert structure_matches(mealset, prefs, MealClassifierSkill())
 
 
 def test_dishes_include_extras_without_empty_slots():

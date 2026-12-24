@@ -60,6 +60,15 @@ def light_spice_counts(plans, prefs):
     return [violations, known], unknown
 
 
+def structure_matches(mealset, prefs, classifier):
+    # Match MenuQualityAgent: count main, side and extras, not soup or staples.
+    items = [m for m in (mealset.main, mealset.side, *mealset.extras) if m]
+    features = [classifier.classify(m.name, m.ingredients, m.tags) for m in items]
+    return ((prefs.dish_count is None or len(items) == prefs.dish_count)
+            and (prefs.meat_count is None or sum(f.is_protein for f in features) == prefs.meat_count)
+            and (prefs.vegetable_count is None or sum(f.is_veg for f in features) == prefs.vegetable_count))
+
+
 def evaluate_case(case, seed):
     prefs = UserPrefs(**case["input"])
     pantry = {p["name"]: p for p in case.get("pantry", [])}
@@ -96,10 +105,7 @@ def evaluate_case(case, seed):
                         counts["breakfast_appropriate"][0] += "breakfast" in types
                         counts["breakfast_appropriate"][1] += 1
             if kind != "breakfast" and prefs.meat_count is not None and prefs.vegetable_count is not None:
-                features = [classifier.classify(m.name, m.ingredients, m.tags) for m in items]
-                meat = sum(f.is_protein for f in features)
-                veg = sum(f.is_veg and not f.is_protein for f in features)
-                counts["structure"][0] += meat == prefs.meat_count and veg == prefs.vegetable_count
+                counts["structure"][0] += structure_matches(getattr(day, kind), prefs, classifier)
                 counts["structure"][1] += 1
     avoid = prefs.avoid or []
     violations = sum(any(term in m.name or any(term in k for k in m.ingredients) for term in avoid) for m in all_dishes)
