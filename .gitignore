@@ -17,6 +17,8 @@ env/
 data/pantry.json
 data/custom_recipes.json
 data/user_*/
+data/recipes_quality*.json
+data/recipes_quality*.json.checkpoint.json
 
 # IDE
 .idea/

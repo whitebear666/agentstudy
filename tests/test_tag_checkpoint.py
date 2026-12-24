@@ -1,4 +1,7 @@
 import pytest
+from urllib.error import HTTPError
+
+from llm_qwen import QwenAPIError
 
 from scripts.llm_tag_recipes import tag_with_checkpoint
 
@@ -46,3 +49,25 @@ def test_resume_rejects_changed_model_or_endpoint(tmp_path):
     with pytest.raises(ValueError, match="模型"):
         tag_with_checkpoint(recipes, second, checkpoint, resume=True)
     assert second.calls == 0
+
+
+def test_failed_attempt_reports_only_error_type(tmp_path):
+    diagnostics = {}
+    result, attempted, completed = tag_with_checkpoint(
+        [{"name": "蒸蛋", "ingredients": {}, "steps": []}],
+        Client(fail_at=1), tmp_path / "checkpoint.json", diagnostics=diagnostics,
+    )
+    assert (attempted, completed) == (1, 0)
+    assert result[0]["quality_tag_status"] == "pending"
+    assert diagnostics == {"error_type": "RuntimeError"}
+
+
+def test_diagnostics_expose_status_without_sensitive_error_text(tmp_path):
+    class FailingClient:
+        def generate(self, *args, **kwargs):
+            raise QwenAPIError("secret response") from HTTPError("https://example.test", 401, "secret", {}, None)
+
+    diagnostics = {}
+    tag_with_checkpoint([{"name": "蒸蛋", "ingredients": {}, "steps": []}], FailingClient(),
+                        tmp_path / "checkpoint.json", diagnostics=diagnostics)
+    assert diagnostics == {"error_type": "QwenAPIError", "http_status": 401}

@@ -8,6 +8,7 @@ import json
 import os
 import sys
 import tempfile
+from urllib.error import HTTPError
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -66,6 +67,11 @@ def tag_recipes(recipes: List[Dict[str, Any]], client: Any) -> List[Dict[str, An
             recipe["quality_tags"] = fallback_quality
             recipe["quality_tag_status"] = "rule_fallback"
             recipe["quality_tag_error"] = type(exc).__name__
+            cause = exc.__cause__ or exc.__context__
+            if isinstance(cause, HTTPError):
+                recipe["quality_tag_http_status"] = cause.code
+            elif cause is not None:
+                recipe["quality_tag_cause"] = type(cause).__name__
             if isinstance(exc, QwenAPIError) and "预算" in str(exc):
                 budget_stopped = True
         tagged.append(recipe)
@@ -88,7 +94,7 @@ def _write_checkpoint(path: Path, value: Any) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limit=0):
+def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limit=0, diagnostics=None):
     """只复用同一输入中已成功的模型标注；失败项可在续跑时重试。"""
     fingerprint = hashlib.sha256(json.dumps(recipes, ensure_ascii=False, sort_keys=True,
                                            separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -124,6 +130,12 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
         attempted += 1
         if result["quality_tag_status"] != "model":
             # 失败不标记完成，保留检查点供下次续跑。
+            if diagnostics is not None:
+                diagnostics["error_type"] = result.get("quality_tag_error", "unknown")
+                if "quality_tag_http_status" in result:
+                    diagnostics["http_status"] = result["quality_tag_http_status"]
+                if "quality_tag_cause" in result:
+                    diagnostics["cause_type"] = result["quality_tag_cause"]
             break
         completed[str(index)] = result
         _write_checkpoint(checkpoint, {"input_sha256": fingerprint, "label_identity": identity, "completed": completed})
@@ -151,14 +163,16 @@ def main() -> None:
     if not isinstance(recipes, list):
         raise SystemExit("输入必须为菜谱数组")
     with track_model_usage() as usage:
+        diagnostics = {}
         try:
             result, attempted, completed = tag_with_checkpoint(recipes, get_qwen_client(), checkpoint,
-                                                              resume=args.resume, limit=args.limit)
+                                                              resume=args.resume, limit=args.limit, diagnostics=diagnostics)
         except (ValueError, FileExistsError) as exc:
             raise SystemExit(str(exc)) from exc
     _write_checkpoint(output_path, result)
     print(json.dumps({"attempted": attempted, "completed": completed, "total": len(recipes),
-                      "output": str(output_path), "model_usage": usage.summary()}, ensure_ascii=False))
+                      "output": str(output_path), "diagnostics": diagnostics,
+                      "model_usage": usage.summary()}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
