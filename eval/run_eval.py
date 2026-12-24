@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import time
+from dataclasses import asdict
 from datetime import date
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -20,6 +21,7 @@ from skills.ingredient_normalizer import (
     ALIASES, NON_INGREDIENTS, NON_INGREDIENT_PATTERNS, normalize_shopping,
 )
 from skills.meal_classifier import MealClassifierSkill
+from skills.budget_enforcer import BudgetEnforcerSkill
 from skills.cooking_profile import mealset_total_time
 from skills.nutrition_calculator import NutritionCalculator
 from skills.price_fetcher import PriceFetcher, PriceInfo
@@ -239,12 +241,32 @@ def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, sched
     return results
 
 
-def evaluate_case(case, seed, mode="local"):
+def catalog_digest(meals):
+    """Hash the loaded catalog, including order and metadata, without exposing paths."""
+    data = json.dumps([asdict(meal) for meal in meals], ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(data.encode("utf-8")).hexdigest()
+
+
+def model_identity(mode):
+    if mode == "local":
+        return None
+    from llm_qwen import get_default_provider, get_qwen_client
+
+    try:
+        client = get_qwen_client()
+    except Exception:
+        return {"provider": get_default_provider(), "model": None}
+    return {"provider": get_default_provider(), "model": client.model,
+            "endpoint_sha256": hashlib.sha256(client.base_url.encode("utf-8")).hexdigest()}
+
+
+def evaluate_case(case, seed, mode="local", planning_start=None):
     prefs = UserPrefs(**case["input"])
     pantry = {p["name"]: p for p in case.get("pantry", [])}
-    start_date = date.fromisoformat(str(case["planning_start"])) if case.get("planning_start") else None
+    start_date = date.fromisoformat(str(case["planning_start"])) if case.get("planning_start") else planning_start
     agent = GroceryMealAgent(seed=seed, planning_start=start_date)
     optimizer = ShoppingListOptimizer(PriceFetcher(use_cache=False, persist_cache=False))
+    enforcer = BudgetEnforcerSkill()
     start = time.perf_counter()
     if mode == "local":
         plans, shopping = agent.plan(prefs, pantry_data=pantry)
@@ -252,12 +274,12 @@ def evaluate_case(case, seed, mode="local"):
         from app.agents.menu_manual import run_manual_menu
 
         plans, shopping = run_manual_menu(agent, prefs, pantry_data=pantry, enable_llm_proposal=True,
-                                          shopping_optimizer=optimizer)
+                                          shopping_optimizer=optimizer, budget_enforcer=enforcer)
     elif mode == "graph-model":
         from app.agents.menu_graph import run_menu_graph
 
         plans, shopping = run_menu_graph(agent, prefs, save_output=False, pantry_data=pantry,
-                                         enable_llm_proposal=True, shopping_optimizer=optimizer)
+                                         enable_llm_proposal=True, shopping_optimizer=optimizer, budget_enforcer=enforcer)
     else:
         raise ValueError("未知评测模式")
     elapsed = time.perf_counter() - start
@@ -365,6 +387,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--start-date", type=date.fromisoformat, default=date.today(), help="固定规划起始日期（ISO 格式）")
     parser.add_argument("--compare", type=Path, help="与指定 JSON 报告比较（不覆盖基线）")
     parser.add_argument("--mode", choices=("local", "manual-model", "graph-model"), default="local",
                         help="manual-model 和 graph-model 会调用配置的模型并可能产生费用")
@@ -396,7 +419,10 @@ def main():
             compare_reports(previous, identity)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
-    results = [evaluate_case(c, args.seed, args.mode) for c in cases]
+    identity.update({"planning_start": args.start_date.isoformat(),
+                     "catalog_sha256": catalog_digest(GroceryMealAgent(seed=args.seed).recipe_db),
+                     "model_identity": model_identity(args.mode)})
+    results = [evaluate_case(c, args.seed, args.mode, args.start_date) for c in cases]
     totals = defaultdict(lambda: [0, 0])
     for result in results:
         for key, (num, den) in result["counts"].items():
