@@ -8,7 +8,7 @@
 
 人工填写后先用 `.venv\Scripts\python.exe scripts\check_eval_case_review.py` 核对审核状态和用例 ID；该命令只读且不会生成评测结果。审核人确认全部通过后，再运行 `.venv\Scripts\python.exe scripts\check_eval_case_review.py --require-approved`，作为进入评测器实现阶段的门槛。
 
-审核通过后再实现评测器。输出应区分不可评估数据，记录真实运行时间/token；基线先原样保存，再比较后续改动，不能手填或修饰数字。
+现已完成授权技术审核并实现本地评测器。原始基线保留在 `eval/reports/baseline.json` 和同名 Markdown；新增用例后用例哈希已变化，不能直接与旧基线比较。运行 `.venv\\Scripts\\python.exe -m eval.run_eval` 生成独立报告；相同用例版本和种子可用 `--compare <报告.json>` 比较。模型与真实部署验收仍需单独验证。
 
 ## 2. 复核标签抽样
 
