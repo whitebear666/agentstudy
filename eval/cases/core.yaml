@@ -135,3 +135,12 @@ cases:
     input: {people: 2, days: 1, budget: 180}
     fixture: recipe_contains_unknown_ingredient
     must: [unknown_ingredient_reported_as_insufficient_data, unknown_nutrition_not_counted_as_zero]
+  - id: context-cold-weather
+    input: {people: 2, days: 1, budget: 180, today_status: {weather: snow, temperature_c: 2}}
+    must: [all_meals_nonempty, prefer_warm_dishes_when_available]
+  - id: context-hot-weather
+    input: {people: 2, days: 1, budget: 180, today_status: {weather: clear, temperature_c: 34}}
+    must: [all_meals_nonempty, prefer_light_dishes_when_available]
+  - id: context-weekday-dinner
+    input: {people: 2, days: 1, budget: 180, today_status: {time_limit: 20, energy: low}}
+    must: [all_meals_nonempty, respect_time_or_report_data_insufficient]

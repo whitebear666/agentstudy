@@ -300,3 +300,24 @@
 - 必须满足：`["unknown_ingredient_reported_as_insufficient_data","unknown_nutrition_not_counted_as_zero"]`
 - 审核状态：通过
 - 修改意见：
+
+## 42. `context-cold-weather`
+
+- 输入：`{"people":2,"days":1,"budget":180,"today_status":{"weather":"snow","temperature_c":2}}`
+- 必须满足：`["all_meals_nonempty","prefer_warm_dishes_when_available"]`
+- 审核状态：通过
+- 修改意见：授权技术审核；偏好通过候选排序测试验证，不要求每餐都是汤。
+
+## 43. `context-hot-weather`
+
+- 输入：`{"people":2,"days":1,"budget":180,"today_status":{"weather":"clear","temperature_c":34}}`
+- 必须满足：`["all_meals_nonempty","prefer_light_dishes_when_available"]`
+- 审核状态：通过
+- 修改意见：授权技术审核；只验证排序倾向，不推断健康效果。
+
+## 44. `context-weekday-dinner`
+
+- 输入：`{"people":2,"days":1,"budget":180,"today_status":{"time_limit":20,"energy":"low"}}`
+- 必须满足：`["all_meals_nonempty","respect_time_or_report_data_insufficient"]`
+- 审核状态：通过
+- 修改意见：授权技术审核；具体工作日过滤由固定日期单元测试验证。
