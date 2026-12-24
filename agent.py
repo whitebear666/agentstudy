@@ -479,11 +479,20 @@ class GroceryMealAgent:
             pool = candidates[offset:] + candidates[:offset]
             used = set(used_names)
             mealset = self.composer.compose_mealset(prefs=prefs, candidates=pool, used_names=used, **shape)
+            counted = [m for m in (mealset.main, mealset.side, *mealset.extras) if m]
+            features = [self.composer.classifier.classify(m.name, m.ingredients, m.tags) for m in counted]
+            matches = (prefs.dish_count is None or len(counted) == prefs.dish_count) and (
+                prefs.meat_count is None or sum(f.is_protein for f in features) == prefs.meat_count
+            ) and (prefs.vegetable_count is None or sum(f.is_veg for f in features) == prefs.vegetable_count)
+            if not matches:
+                continue
             minutes = mealset_total_time(mealset)
             if best is None or minutes < best[0]:
                 best = (minutes, mealset, used)
             if minutes <= 20:
                 break
+        if best is None:
+            return self.composer.compose_mealset(prefs=prefs, candidates=candidates, used_names=used_names, **shape)
         minutes, mealset, used = best
         used_names.update(used)
         if minutes > 20:
