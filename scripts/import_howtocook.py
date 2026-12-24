@@ -139,6 +139,24 @@ def guess_title(md_text: str, fallback: str) -> str:
     return normalize_name(fallback)
 
 
+def explicit_servings(md_text: str) -> int | None:
+    """仅接受独立份量声明；范围或互相冲突的声明不猜测。"""
+    declaration = re.compile(r"^\s*(?:[-*]\s*)?(?:基准份量|食用人数|适合人数|份数|供餐人数)\s*[:：]\s*(.*?)\s*$")
+    values = set()
+    for line in md_text.splitlines():
+        match = declaration.fullmatch(line)
+        if not match:
+            continue
+        number = re.fullmatch(r"(\d{1,2})\s*(?:人份|人|份)", match.group(1))
+        if not number:
+            return None
+        values.add(int(number.group(1)))
+    if len(values) != 1:
+        return None
+    value = values.pop()
+    return value if 1 <= value <= 20 else None
+
+
 def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     """
     返回：(recipe_dict 或 None, error_message 或 None)
@@ -177,11 +195,16 @@ def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     if not ingredients or not steps:
         return None, "missing_ingredients_or_steps"
 
-    return {
+    recipe = {
         "name": title,
         "ingredients": ingredients,
         "steps": steps,
-    }, None
+    }
+    servings = explicit_servings(text)
+    if servings is not None:
+        recipe["base_servings"] = servings
+        recipe["base_servings_source"] = "source_explicit"
+    return recipe, None
 
 
 def find_md_files(repo_dir: Path) -> List[Path]:
