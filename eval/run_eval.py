@@ -21,6 +21,7 @@ from skills.ingredient_normalizer import (
 from skills.meal_classifier import MealClassifierSkill
 from skills.nutrition_calculator import NutritionCalculator
 from skills.price_fetcher import PriceFetcher
+from scripts.tag_recipes import infer_tags
 from tools import ROOT
 
 CASES = ROOT / "eval/cases/core.yaml"
@@ -119,6 +120,18 @@ def evaluate_case(case, seed):
         "shopping_contains_salt_synonyms": {"盐": "1g", "食盐": "1g", "食用盐": "1g"},
     }
     fixture_checks = {}
+    if isinstance(fixture, dict) and fixture.get("force_candidate"):
+        candidate = fixture["force_candidate"]
+        level = spicy_level(infer_tags(candidate))
+        fixture_checks["known_candidate_is_spicy"] = level is not None and level >= 2
+    if fixture == "recipe_contains_unknown_ingredient":
+        from models import DayPlan, Meal, MealSet
+
+        meal = Meal("未知食材测试", {"未收录测试食材": "100g"}, [])
+        mealset = MealSet(meal)
+        fixture_checks[fixture] = "未收录测试食材" in nutrition.unknown_ingredients(
+            DayPlan(1, mealset, mealset, mealset)
+        )
     if isinstance(fixture, str) and fixture in fixture_items:
         cleaned = normalize_shopping(fixture_items[fixture])
         fixture_checks[fixture] = cleaned == {
@@ -194,6 +207,11 @@ def main():
              "| 指标 | 分子 | 分母 | 比率 |", "|---|---:|---:|---:|"]
     lines += [f"| {k} | {v['numerator']} | {v['denominator']} | {v['rate'] if v['rate'] is not None else '不可评估'} |" for k, v in metrics.items()]
     lines += ["", f"平均耗时：{report['average_seconds']:.3f} 秒；模型 token：0。", "逐例数据见同名 JSON。"]
+    lines += [f"未知辣度菜品：{report['unknown_spice_dishes']}；营养数据不足天数：{report['unknown_nutrition_days']}。",
+              "固定回归数据检查与实际菜单指标分别记录，不混入指标分母。"]
+    for result in results:
+        if result["fixture_checks"]:
+            lines.append(f"- {result['id']}: {json.dumps(result['fixture_checks'], ensure_ascii=False)}")
     (directory / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
