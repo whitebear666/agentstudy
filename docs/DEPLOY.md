@@ -266,6 +266,8 @@ SILICONFLOW_MODEL=服务商模型名称
 
 ## 部署前检查
 
+可在独立进程运行 `python -m scripts.rehearse_restore`，使用临时 SQLite 和合成账号验证备份、恢复、完整性及应用资料读取。它不会连接生产数据库，也不能替代目标服务器的停机、权限和回滚演练。
+
 ```powershell
 .venv\Scripts\python.exe -m pytest -q
 
