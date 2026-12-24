@@ -73,6 +73,26 @@ def select_cases(cases, requested):
     return [c for c in cases if c["id"] in ids]
 
 
+def summarize_proposals(results):
+    """按最终采用状态聚合；回退组不代表模型推荐质量。"""
+    groups = {}
+    for result in results:
+        status = result.get("proposal_status") or "unknown"
+        group = groups.setdefault(status, {"cases": 0, "seconds": 0.0, "tokens": 0, "metrics": {}})
+        group["cases"] += 1
+        group["seconds"] += result["seconds"]
+        group["tokens"] += result["tokens"]
+        for key, (num, den) in result["counts"].items():
+            metric = group["metrics"].setdefault(key, {"numerator": 0, "denominator": 0})
+            metric["numerator"] += num
+            metric["denominator"] += den
+    for group in groups.values():
+        group["average_seconds"] = round(group.pop("seconds") / group["cases"], 4)
+        for metric in group["metrics"].values():
+            metric["rate"] = rate(metric["numerator"], metric["denominator"])
+    return groups
+
+
 def spicy_level(tags):
     """Return a known spice level, or None for unlabelled recipes."""
     value = tags.get("spicy_level", tags.get("spicy"))
@@ -395,6 +415,7 @@ def main():
         for status in result["requirements"].values():
             requirement_statuses[status] += 1
     report = {**identity, "mode": args.mode, "proposal_status_counts": dict(statuses),
+              "proposal_groups": summarize_proposals(results),
               "requirement_status_counts": dict(requirement_statuses),
               "budget_status_counts": dict(budget_statuses),
               "mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
@@ -419,6 +440,10 @@ def main():
               f"逐条约束核验：{json.dumps(dict(requirement_statuses), ensure_ascii=False)}；unverified 不计为通过。",
               f"预算状态：{json.dumps(dict(budget_statuses), ensure_ascii=False)}；费用下界及未知项见逐例 JSON。",
               "固定回归数据检查与实际菜单指标分别记录，不混入指标分母。"]
+    lines += ["", "## 按模型采用状态分组", "", "| 状态 | 用例 | 平均秒数 | Token |", "|---|---:|---:|---:|"]
+    lines += [f"| {status} | {group['cases']} | {group['average_seconds']} | {group['tokens']} |"
+              for status, group in report["proposal_groups"].items()]
+    lines.append("分组质量指标见 JSON 的 proposal_groups；不同组的样本可能不同，不宜直接推断因果。")
     for result in results:
         if result["fixture_checks"]:
             lines.append(f"- {result['id']}: {json.dumps(result['fixture_checks'], ensure_ascii=False)}")

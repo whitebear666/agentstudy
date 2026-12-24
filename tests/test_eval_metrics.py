@@ -40,6 +40,17 @@ def test_requirements_distinguish_failure_and_missing_evidence():
                       "estimated_total_cost_lte_budget": "unverified"}
 from skills.ingredient_normalizer import normalize_shopping
 from eval.run_eval import reference_cost_coverage
+from eval.run_eval import summarize_proposals
+
+
+def test_proposal_metrics_do_not_mix_fallback_with_applied():
+    groups = summarize_proposals([
+        {"proposal_status": "applied", "seconds": 2, "tokens": 100, "counts": {"x": [1, 2]}},
+        {"proposal_status": "fallback", "seconds": 4, "tokens": 20, "counts": {"x": [0, 3]}},
+    ])
+    assert groups["applied"]["metrics"]["x"]["rate"] == 0.5
+    assert groups["fallback"]["metrics"]["x"]["rate"] == 0
+    assert groups["fallback"]["tokens"] == 20
 
 
 def test_partial_cost_is_not_a_complete_estimate():
