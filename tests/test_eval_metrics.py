@@ -1,6 +1,15 @@
-from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost
+from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost, compare_reports
 from models import DayPlan, Meal, MealSet, UserPrefs
 from skills.meal_classifier import MealClassifierSkill
+import pytest
+
+
+def test_comparison_rejects_different_cases_and_preserves_missing_metrics():
+    before = {"cases_sha256": "a", "seed": 1, "metrics": {"budget": {"rate": None, "denominator": 0}}}
+    after = {"cases_sha256": "a", "seed": 1, "metrics": {"budget": {"rate": 0.5, "denominator": 2}}}
+    assert compare_reports(before, after)["budget"]["delta"] is None
+    with pytest.raises(ValueError):
+        compare_reports(before, {**after, "seed": 2})
 from skills.ingredient_normalizer import normalize_shopping
 
 

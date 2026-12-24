@@ -38,6 +38,21 @@ def rate(bad, total):
     return round(bad / total, 4) if total else None
 
 
+def compare_reports(baseline, current):
+    """Compare only metrics with evidence in both reports."""
+    if baseline.get("cases_sha256") != current.get("cases_sha256") or baseline.get("seed") != current.get("seed"):
+        raise ValueError("用例版本或随机种子不同，不能直接比较")
+    result = {}
+    for name, metric in current.get("metrics", {}).items():
+        previous = baseline.get("metrics", {}).get(name, {})
+        a, b = previous.get("rate"), metric.get("rate")
+        result[name] = {"before": a, "after": b,
+                        "delta": round(b - a, 4) if a is not None and b is not None else None,
+                        "before_denominator": previous.get("denominator", 0),
+                        "after_denominator": metric.get("denominator", 0)}
+    return result
+
+
 def spicy_level(tags):
     """Return a known spice level, or None for unlabelled recipes."""
     value = tags.get("spicy_level", tags.get("spicy"))
@@ -189,6 +204,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--compare", type=Path, help="与指定 JSON 报告比较（不覆盖基线）")
     args = parser.parse_args()
     payload = yaml.safe_load(CASES.read_text(encoding="utf-8"))
     cases = payload["cases"]
@@ -211,6 +227,9 @@ def main():
               "unknown_spice_dishes": sum(r["unknown_spice_dishes"] for r in results),
               "metrics": metrics, "average_seconds": sum(r["seconds"] for r in results) / len(results),
               "model_tokens": 0, "results": results}
+    if args.compare:
+        path = args.compare if args.compare.is_absolute() else ROOT / args.compare
+        report["comparison"] = compare_reports(json.loads(path.read_text(encoding="utf-8")), report)
     directory = ROOT / "eval/reports"
     directory.mkdir(parents=True, exist_ok=True)
     stem = "baseline" if args.baseline else datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -226,6 +245,9 @@ def main():
     for result in results:
         if result["fixture_checks"]:
             lines.append(f"- {result['id']}: {json.dumps(result['fixture_checks'], ensure_ascii=False)}")
+    if "comparison" in report:
+        lines += ["", "## 基线对比", "", "| 指标 | 之前 | 之后 | 差值 |", "|---|---:|---:|---:|"]
+        lines += [f"| {name} | {v['before']} | {v['after']} | {v['delta']} |" for name, v in report["comparison"].items()]
     (directory / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
 
