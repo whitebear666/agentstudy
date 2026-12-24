@@ -311,7 +311,7 @@ npm run build
 
 MCP 使用现有应用登录会话作为本机认证凭据。令牌等同登录凭据，仅配置在受信任本机客户端的私有配置中，退出/撤销该应用会话即可使其失效；不要将令牌粘贴到普通聊天文本、提交到 Git 或同步到不可信机器。确认令牌应独立于会话令牌，且只在操作者明确确认写入时提交给工具。stdio 服务应由本机 MCP 客户端启动，不要直接暴露到公网；远程多用户部署必须先引入 OAuth 和交互式确认，不可复用此本机方案。
 
-可用官方 SDK 启动真实 stdio 子进程并检查工具发现、菜谱检索；配置了 `MEAL_AGENT_MCP_SESSION_TOKEN` 时还会实际调用一日菜单规划：
+可用官方 SDK 启动真实 stdio 子进程并检查工具发现、菜谱检索；配置了 `MEAL_AGENT_MCP_SESSION_TOKEN` 时还会实际调用七日菜单规划：
 
 ```powershell
 .venv\Scripts\python.exe scripts\check_mcp_stdio.py

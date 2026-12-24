@@ -69,11 +69,13 @@ async def check(module: bool = False) -> dict:
             result = {"protocol": "stdio", "discovered_tools": len(names), "recipe_query": "ok",
                       "permissions": "ok", "unconfirmed_write": write_result.get("status")}
             if os.getenv("MEAL_AGENT_MCP_SESSION_TOKEN"):
-                plan = await session.call_tool("plan_menu", {"people": 2, "days": 1})
+                plan = await session.call_tool("plan_menu", {"people": 2, "days": 7})
                 if plan.isError or not plan.content:
                     raise RuntimeError("MCP 登录菜单规划失败")
-                payload_text = " ".join(getattr(item, "text", "") for item in plan.content)
-                if '"days"' not in payload_text:
+                payload = _json_result(plan)
+                days = payload.get("days", [])
+                if (len(days) != 7 or [day.get("day") for day in days] != list(range(1, 8))
+                        or any(not day.get(meal) for day in days for meal in ("breakfast", "lunch", "dinner"))):
                     raise RuntimeError("MCP 菜单规划响应格式无效")
                 result["personal_plan"] = "ok"
             else:
