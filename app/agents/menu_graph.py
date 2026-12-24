@@ -41,6 +41,7 @@ class MenuPlanState(TypedDict, total=False):
     enable_llm_proposal: bool
     local_fallback: bool
     max_retries: int
+    generation_error: Optional[str]
 
 
 def _validate_request(state: MenuPlanState) -> Dict[str, Any]:
@@ -88,20 +89,34 @@ def _propose_menu(state: MenuPlanState) -> Dict[str, Any]:
 
 
 def _generate_plan(state: MenuPlanState) -> Dict[str, Any]:
-    plans, shopping = state["agent"].plan(
-        state["prefs"], pantry_data=state.get("pantry_data"),
-        retry_index=state.get("generation_attempt", 0),
-        candidate_rankings=state.get("candidate_rankings"),
-    )
-    return {"plans": plans, "shopping": shopping}
+    try:
+        plans, shopping = state["agent"].plan(
+            state["prefs"], pantry_data=state.get("pantry_data"),
+            retry_index=state.get("generation_attempt", 0),
+            candidate_rankings=state.get("candidate_rankings"),
+        )
+    except ValueError:
+        if state.get("proposal_status") != "applied" or state.get("local_fallback"):
+            raise
+        return {"plans": [], "shopping": {}, "generation_error": "模型候选无法组合成菜单"}
+    return {"plans": plans, "shopping": shopping, "generation_error": None}
 
 
 def _validate_plan(state: MenuPlanState) -> Dict[str, Any]:
     """Reject incomplete planner output before it can overwrite saved artifacts."""
     try:
+        if state.get("generation_error"):
+            raise ValueError(state["generation_error"])
         report = MenuQualityAgent().run(
             state["prefs"], state.get("plans", []), state.get("shopping", {})
         )
+        optimizer = state.get("shopping_optimizer")
+        budget = state["prefs"].budget
+        if (state.get("proposal_status") == "applied" and optimizer is not None
+                and budget is not None):
+            stats = optimizer.optimize(state.get("shopping", {}), budget).get("统计", {})
+            if stats.get("是否超支") is True:
+                raise ValueError("预算校验未通过：已知参考费用超过预算")
         report["retry_count"] = state.get("generation_attempt", 0)
         report["local_fallback"] = state.get("local_fallback", False)
         return {"quality_report": report, "quality_error": None, "retry_available": False}

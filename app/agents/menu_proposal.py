@@ -77,7 +77,11 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
     }
     if validation_feedback:
         # Do not send raw validation errors: they can contain private recipe text.
-        context["previous_validation"] = "结构校验未通过，请重新排序以满足餐次数量和荤素约束"
+        context["previous_validation"] = (
+            "已知参考费用超预算，请优先选择成本较低的菜品"
+            if validation_feedback.startswith("预算校验未通过") else
+            "结构校验未通过，请重新排序以满足餐次数量和荤素约束"
+        )
     task = (
         "为菜单候选菜谱排序。先调用 search_recipes 一次，limit=10，不设筛选，"
         "可将同一菜名用于多个餐次；若确有必要再搜索一次。最终必须只返回 JSON："

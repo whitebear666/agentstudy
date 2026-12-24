@@ -65,3 +65,52 @@ def test_invalid_retry_configuration_is_rejected(monkeypatch):
     monkeypatch.setenv("MEAL_AGENT_PLAN_RETRIES", "99")
     with pytest.raises(ValueError, match="重试次数"):
         run_manual_menu(GroceryMealAgent(), UserPrefs(days=1))
+
+
+@pytest.mark.parametrize("runner", [run_manual_menu, run_menu_graph])
+def test_composer_value_error_with_model_ranking_falls_back(runner, monkeypatch):
+    monkeypatch.setenv("MEAL_AGENT_PLAN_RETRIES", "0")
+    monkeypatch.setattr("llm_qwen.get_qwen_client", lambda: object())
+    monkeypatch.setattr("app.agents.menu_proposal.propose_recipe_rankings",
+                        lambda *args, **kwargs: ({"dinner": ["测试"]}, []))
+
+    class Agent(GroceryMealAgent):
+        def plan(self, prefs, **kwargs):
+            if kwargs.get("candidate_rankings"):
+                raise ValueError("private candidate details")
+            return super().plan(prefs, **kwargs)
+
+    agent = Agent(seed=42)
+    plans, _ = runner(agent, UserPrefs(days=1), save_output=False, pantry_data={}, enable_llm_proposal=True)
+    assert len(plans) == 1
+    assert agent.last_proposal_status == "fallback"
+    assert "private candidate details" not in str(agent.last_execution_trace)
+
+
+@pytest.mark.parametrize("runner", [run_manual_menu, run_menu_graph])
+def test_local_composer_error_is_not_hidden(runner):
+    class Agent(GroceryMealAgent):
+        def plan(self, prefs, **kwargs):
+            raise ValueError("local failure")
+
+    with pytest.raises(ValueError, match="local failure"):
+        runner(Agent(), UserPrefs(days=1), save_output=False, pantry_data={})
+
+
+@pytest.mark.parametrize("runner", [run_manual_menu, run_menu_graph])
+def test_known_budget_overrun_retries_then_falls_back(runner, monkeypatch):
+    monkeypatch.setenv("MEAL_AGENT_PLAN_RETRIES", "0")
+    monkeypatch.setattr("llm_qwen.get_qwen_client", lambda: object())
+    monkeypatch.setattr("app.agents.menu_proposal.propose_recipe_rankings",
+                        lambda *args, **kwargs: ({"dinner": ["测试"]}, []))
+
+    class Optimizer:
+        def optimize(self, shopping, budget):
+            return {"统计": {"是否超支": True}}
+
+    # Local fallback must not need budget analysis without an enforcer.
+    agent = GroceryMealAgent(seed=42)
+    plans, _ = runner(agent, UserPrefs(days=1, budget=10), save_output=False, pantry_data={},
+                      enable_llm_proposal=True, shopping_optimizer=Optimizer())
+    assert plans and agent.last_proposal_status == "fallback"
+    assert "local_fallback" in [step["node"] for step in agent.last_execution_trace]
