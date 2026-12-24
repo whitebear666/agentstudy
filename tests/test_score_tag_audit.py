@@ -72,6 +72,16 @@ def test_explicit_unknown_labels_are_valid_review_values():
     assert report["metrics"]["diet_type"]["accuracy"] == 1.0
 
 
+def test_model_supported_mixed_and_unknown_role_are_valid():
+    report = score_rows([{
+        "自动荤素": "mixed", "人工荤素": "mixed",
+        "自动菜品角色": "unknown", "人工菜品角色": "unknown",
+    }])
+    assert report["metrics"]["diet_type"]["accuracy"] == 1.0
+    assert report["metrics"]["dish_role"]["accuracy"] == 1.0
+    assert report["invalid_fields"] == 0
+
+
 def test_all_valid_fields_are_distinguished_from_partial_review():
     report = score_rows([{
         "自动辣度0-3": "2", "人工辣度0-3": "2",

@@ -18,8 +18,8 @@
 
 - 辣度：`0` 无辣、`1` 微辣、`2` 中辣、`3` 重辣；无法判断写 `未知`。
 - 餐次：用 `breakfast`、`lunch`、`dinner`、`snack`，多个值用英文逗号分隔。
-- 荤素：`meat`、`vegetarian` 或 `unknown`。
-- 角色：`main`、`side`、`staple`、`soup`、`snack`，多个值用英文逗号分隔。
+- 荤素：`meat`、`vegetarian`、`mixed` 或 `unknown`。
+- 角色：`main`、`side`、`staple`、`soup`、`snack` 或 `unknown`，多个值用英文逗号分隔。
 - 难度：整数 1–5；时间：分钟整数。无法核实的字段留空并写明原因。
 
 填写 CSV 后先检查，再运行：

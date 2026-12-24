@@ -19,9 +19,9 @@ FIELDS = {
 }
 ENUMS = {
     "spicy_level": {"未知"},
-    "diet_type": {"meat", "vegetarian", "unknown"},
+    "diet_type": {"meat", "vegetarian", "mixed", "unknown"},
     "meal_types": {"breakfast", "lunch", "dinner", "snack"},
-    "dish_role": {"main", "side", "staple", "soup", "snack"},
+    "dish_role": {"main", "side", "staple", "soup", "snack", "unknown"},
 }
 
 
