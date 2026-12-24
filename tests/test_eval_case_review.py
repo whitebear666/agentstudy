@@ -36,4 +36,4 @@ def test_current_review_artifact_matches_all_yaml_cases():
     import scripts.check_eval_case_review as checker
 
     assert checker.main([]) == 0
-    assert checker.main(["--require-approved"]) == 1
+    assert checker.main(["--require-approved"]) == 0

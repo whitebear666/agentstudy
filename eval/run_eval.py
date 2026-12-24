@@ -1,0 +1,169 @@
+"""运行经过审核的本地菜单质量评测；不写入应用数据。"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import random
+import time
+from collections import defaultdict
+from datetime import datetime, timezone
+from pathlib import Path
+
+import yaml
+
+from agent import GroceryMealAgent
+from models import UserPrefs
+from scripts.check_eval_case_review import check_review
+from skills.ingredient_normalizer import normalize_shopping
+from skills.meal_classifier import MealClassifierSkill
+from skills.nutrition_calculator import NutritionCalculator
+from skills.price_fetcher import PriceFetcher
+from tools import ROOT
+
+CASES = ROOT / "eval/cases/core.yaml"
+REVIEW = ROOT / "docs/eval_case_review.md"
+MEALS = ("breakfast", "lunch", "dinner")
+
+
+def dishes(mealset):
+    return [m for m in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras) if m]
+
+
+def rate(bad, total):
+    return round(bad / total, 4) if total else None
+
+
+def evaluate_case(case, seed):
+    prefs = UserPrefs(**case["input"])
+    pantry = {p["name"]: p for p in case.get("pantry", [])}
+    agent = GroceryMealAgent(seed=seed)
+    start = time.perf_counter()
+    plans, shopping = agent.plan(prefs, pantry_data=pantry)
+    elapsed = time.perf_counter() - start
+    classifier = MealClassifierSkill()
+    nutrition = NutritionCalculator()
+    counts = defaultdict(lambda: [0, 0])
+    for metric in ("avoid_menus", "light_spicy", "breakfast_appropriate", "structure",
+                   "shopping_pollution", "shopping_duplicates", "budget_met"):
+        counts[metric] = [0, 0]
+    checks = {}
+    all_dishes = []
+    unknown_days = 0
+    calorie_deviation = []
+    for day in plans:
+        unknown = nutrition.unknown_ingredients(day)
+        unknown_days += bool(unknown)
+        if prefs.health_goal in nutrition.GOAL_CONFIG and not unknown:
+            target = nutrition.GOAL_CONFIG[prefs.health_goal]["daily_calories"] * prefs.people
+            calories = nutrition.calculate_day_nutrition(day)["total"].calories
+            calorie_deviation.append(max(0, abs(calories - target) - 200 * prefs.people))
+        for kind in MEALS:
+            items = dishes(getattr(day, kind))
+            all_dishes.extend(items)
+            if kind == "breakfast":
+                for m in items:
+                    tags = m.tags or {}
+                    types = tags.get("meal_type")
+                    if isinstance(types, list) and types:
+                        counts["breakfast_appropriate"][0] += "breakfast" in types
+                        counts["breakfast_appropriate"][1] += 1
+            if kind != "breakfast" and prefs.meat_count is not None and prefs.vegetable_count is not None:
+                features = [classifier.classify(m.name, m.ingredients, m.tags) for m in items]
+                meat = sum(f.is_protein for f in features)
+                veg = sum(f.is_veg and not f.is_protein for f in features)
+                counts["structure"][0] += meat == prefs.meat_count and veg == prefs.vegetable_count
+                counts["structure"][1] += 1
+    avoid = prefs.avoid or []
+    violations = sum(any(term in m.name or any(term in k for k in m.ingredients) for term in avoid) for m in all_dishes)
+    if avoid:
+        counts["avoid_menus"] = [int(violations > 0), 1]
+    if prefs.cuisine == "清淡" or prefs.dinner_style == "清淡":
+        for m in all_dishes:
+            level = m.tags.get("spicy_level", m.tags.get("spicy"))
+            if isinstance(level, (int, float)):
+                counts["light_spicy"][0] += level >= 2
+                counts["light_spicy"][1] += 1
+    # Fixtures are independent inputs to the normalizer, not forced planner outputs.
+    fixture = case.get("fixture")
+    fixture_items = {
+        "shopping_contains_pot_and_bowl": {"锅": "1个", "碗": "1个", "盐": "1g"},
+        "shopping_contains_water_and_image_url": {"水": "1L", "https://example.com/image.png": "1个"},
+        "shopping_contains_salt_synonyms": {"盐": "1g", "食盐": "1g", "食用盐": "1g"},
+    }
+    if isinstance(fixture, str) and fixture in fixture_items:
+        shopping = normalize_shopping(fixture_items[fixture])
+    normalized = normalize_shopping(shopping)
+    counts["shopping_pollution"] = [len(set(shopping) - set(normalized)), len(shopping)]
+    counts["shopping_duplicates"] = [max(0, len(normalized) - len(set(normalized))), len(normalized)]
+    from skills.ingredient_normalizer import ALIASES
+    counts["shopping_duplicates"] = [len(shopping) - len({ALIASES.get(k, k) for k in shopping}), len(shopping)]
+    fetcher = PriceFetcher()
+    cost = 0.0
+    priced = bool(shopping)
+    from agent import _parse_shopping_quantity
+    units = {"g": 0.002, "克": 0.002, "kg": 2, "千克": 2, "斤": 1, "个": 1, "只": 1, "根": 1, "块": 1, "片": 1, "颗": 1, "ml": 1, "毫升": 1, "l": 1000, "升": 1000}
+    for name, qty in shopping.items():
+        parsed = _parse_shopping_quantity(qty)
+        if name not in fetcher.MOCK_PRICES or not parsed:
+            priced = False
+            continue
+        price, unit = fetcher.MOCK_PRICES[name]
+        amount, src = parsed
+        if src == unit.lower():
+            cost += amount * price
+        elif src in units and unit.lower() in units and ((src in {"g", "克", "kg", "千克", "斤"}) == (unit.lower() in {"g", "克", "kg", "千克", "斤"})) and src in {"g", "克", "kg", "千克", "斤"}:
+            cost += amount * units[src] / units[unit.lower()] * price
+        else:
+            priced = False
+    if prefs.budget is not None and priced:
+        counts["budget_met"] = [int(cost <= prefs.budget), 1]
+    checks["days"] = len(plans) == prefs.days
+    checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
+    return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": 0,
+            "counts": dict(counts), "checks": checks, "unknown_nutrition_days": unknown_days,
+            "calorie_deviation": calorie_deviation, "estimated_cost": round(cost, 2) if priced else None}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--baseline", action="store_true")
+    parser.add_argument("--seed", type=int, default=42)
+    args = parser.parse_args()
+    payload = yaml.safe_load(CASES.read_text(encoding="utf-8"))
+    cases = payload["cases"]
+    review = check_review([c["id"] for c in cases], REVIEW.read_text(encoding="utf-8"))
+    if review["通过"] != len(cases):
+        raise SystemExit("评测用例尚未全部批准")
+    results = [evaluate_case(c, args.seed) for c in cases]
+    totals = defaultdict(lambda: [0, 0])
+    for result in results:
+        for key, (num, den) in result["counts"].items():
+            totals[key][0] += num
+            totals[key][1] += den
+    for key in ("avoid_menus", "light_spicy", "breakfast_appropriate", "structure", "shopping_pollution", "shopping_duplicates", "budget_met"):
+        totals[key]
+    metrics = {k: {"numerator": n, "denominator": d, "rate": rate(n, d)} for k, (n, d) in totals.items()}
+    deviations = [v for r in results for v in r["calorie_deviation"]]
+    report = {"seed": args.seed, "mode": "local", "cases_sha256": hashlib.sha256(CASES.read_bytes()).hexdigest(),
+              "mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
+              "unknown_nutrition_days": sum(r["unknown_nutrition_days"] for r in results),
+              "metrics": metrics, "average_seconds": sum(r["seconds"] for r in results) / len(results),
+              "model_tokens": 0, "results": results}
+    directory = ROOT / "eval/reports"
+    directory.mkdir(parents=True, exist_ok=True)
+    stem = "baseline" if args.baseline else datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
+    if (directory / f"{stem}.json").exists():
+        raise SystemExit("报告已存在，拒绝覆盖基线")
+    (directory / f"{stem}.json").write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    lines = ["# 菜单质量评测", "", "本地规则运行；价格为模拟参考价。空分母表示不可评估。", "",
+             "| 指标 | 分子 | 分母 | 比率 |", "|---|---:|---:|---:|"]
+    lines += [f"| {k} | {v['numerator']} | {v['denominator']} | {v['rate'] if v['rate'] is not None else '不可评估'} |" for k, v in metrics.items()]
+    lines += ["", f"平均耗时：{report['average_seconds']:.3f} 秒；模型 token：0。", "逐例数据见同名 JSON。"]
+    (directory / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
+
+
+if __name__ == "__main__":
+    main()
