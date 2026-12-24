@@ -52,6 +52,15 @@ def test_budget_distinguishes_complete_unknown_and_proven_overrun(tmp_path, monk
     assert optimizer.optimize(partial, 1)["统计"]["是否超支"] is True
 
 
+def test_read_only_price_estimation_does_not_touch_cache(tmp_path, monkeypatch):
+    cache = tmp_path / "prices.json"
+    cache.write_text("original", encoding="utf-8")
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(cache))
+    optimizer = ShoppingListOptimizer(PriceFetcher(use_cache=False, persist_cache=False))
+    optimizer.optimize({"鸡蛋": "2个"}, 10)
+    assert cache.read_text(encoding="utf-8") == "original"
+
+
 def test_unclassified_ingredients_are_not_dropped(tmp_path, monkeypatch):
     monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "price_cache.json"))
     optimizer = ShoppingListOptimizer()

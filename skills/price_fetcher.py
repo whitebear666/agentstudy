@@ -73,8 +73,9 @@ class PriceFetcher:
         "葱": (2.0, "把"), "香菜": (3.0, "把"),
     }
 
-    def __init__(self):
-        self.cache = self._load_cache()
+    def __init__(self, *, use_cache: bool = True, persist_cache: bool = True):
+        self.cache = self._load_cache() if use_cache else {}
+        self.persist_cache = persist_cache
 
     def _load_cache(self) -> Dict:
         """加载价格缓存"""
@@ -138,7 +139,8 @@ class PriceFetcher:
 
         # 保存到缓存
         self.cache[name] = asdict(price_info)
-        self._save_cache()
+        if self.persist_cache:
+            self._save_cache()
 
         return price_info
 

@@ -224,18 +224,20 @@ def evaluate_case(case, seed, mode="local"):
     pantry = {p["name"]: p for p in case.get("pantry", [])}
     start_date = date.fromisoformat(str(case["planning_start"])) if case.get("planning_start") else None
     agent = GroceryMealAgent(seed=seed, planning_start=start_date)
+    optimizer = ShoppingListOptimizer(PriceFetcher(use_cache=False, persist_cache=False))
     start = time.perf_counter()
     if mode == "local":
         plans, shopping = agent.plan(prefs, pantry_data=pantry)
     elif mode == "manual-model":
         from app.agents.menu_manual import run_manual_menu
 
-        plans, shopping = run_manual_menu(agent, prefs, pantry_data=pantry, enable_llm_proposal=True)
+        plans, shopping = run_manual_menu(agent, prefs, pantry_data=pantry, enable_llm_proposal=True,
+                                          shopping_optimizer=optimizer)
     elif mode == "graph-model":
         from app.agents.menu_graph import run_menu_graph
 
         plans, shopping = run_menu_graph(agent, prefs, save_output=False, pantry_data=pantry,
-                                         enable_llm_proposal=True)
+                                         enable_llm_proposal=True, shopping_optimizer=optimizer)
     else:
         raise ValueError("未知评测模式")
     elapsed = time.perf_counter() - start
