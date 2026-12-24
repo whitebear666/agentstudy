@@ -273,6 +273,34 @@ def test_qwen_client_extracts_multimodal_text_blocks_without_reasoning(monkeypat
     assert client.generate("question") == "最终回复。"
 
 
+def test_multimodal_endpoint_omits_text_only_response_format(monkeypatch):
+    captured = {}
+
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"output":{"text":"ok"}}'
+
+    def open_request(request, **kwargs):
+        captured.update(json.loads(request.data))
+        return Response()
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", open_request)
+    client = llm_qwen.QwenClient("secret", base_url=llm_qwen.QWEN_MULTIMODAL_ENDPOINT)
+    assert client.generate("question", system="instructions", response_format={"type": "json_object"}) == "ok"
+    assert "response_format" not in captured["parameters"]
+    assert captured["parameters"]["result_format"] == "message"
+    assert captured["input"]["messages"] == [
+        {"role": "system", "content": [{"text": "instructions"}]},
+        {"role": "user", "content": [{"text": "question"}]},
+    ]
+
+
 @pytest.mark.parametrize("body", [
     b'{"output":{"choices":[{"message":{"content":[{"image":"private-response-data"}]}}]}}',
     b"provider internal body that must not be copied to errors",

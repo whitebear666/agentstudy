@@ -281,6 +281,10 @@ class QwenClient:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
+        multimodal = "multimodal-generation" in self.base_url
+        if multimodal:
+            messages = [{**message, "content": [{"text": message["content"]}]} for message in messages]
+
         payload = {
             "model": self.model,
             "input": {"messages": messages},
@@ -288,7 +292,9 @@ class QwenClient:
         }
         if output_limit is not None:
             payload["parameters"]["max_tokens"] = output_limit
-        if response_format is not None:
+        if multimodal:
+            payload["parameters"]["result_format"] = "message"
+        if response_format is not None and not multimodal:
             payload.setdefault("parameters", {})
             payload["parameters"]["response_format"] = response_format
 

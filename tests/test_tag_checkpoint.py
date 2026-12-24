@@ -1,4 +1,5 @@
 import pytest
+import io
 from urllib.error import HTTPError
 
 from llm_qwen import QwenAPIError
@@ -71,3 +72,16 @@ def test_diagnostics_expose_status_without_sensitive_error_text(tmp_path):
     tag_with_checkpoint([{"name": "蒸蛋", "ingredients": {}, "steps": []}], FailingClient(),
                         tmp_path / "checkpoint.json", diagnostics=diagnostics)
     assert diagnostics == {"error_type": "QwenAPIError", "http_status": 401}
+
+
+def test_diagnostics_allowlist_provider_codes(tmp_path):
+    class FailingClient:
+        def generate(self, *args, **kwargs):
+            error = HTTPError("https://example.test", 400, "secret", {}, io.BytesIO(
+                b'{"code":"Arrearage","message":"secret"}'))
+            raise QwenAPIError("secret") from error
+
+    diagnostics = {}
+    tag_with_checkpoint([{"name": "蒸蛋", "ingredients": {}, "steps": []}], FailingClient(),
+                        tmp_path / "checkpoint.json", diagnostics=diagnostics)
+    assert diagnostics == {"error_type": "QwenAPIError", "http_status": 400, "provider_code": "Arrearage"}

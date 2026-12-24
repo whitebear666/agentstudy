@@ -70,6 +70,13 @@ def tag_recipes(recipes: List[Dict[str, Any]], client: Any) -> List[Dict[str, An
             cause = exc.__cause__ or exc.__context__
             if isinstance(cause, HTTPError):
                 recipe["quality_tag_http_status"] = cause.code
+                try:
+                    code = json.loads(cause.read(8192)).get("code", "")
+                    if code in ("InvalidParameter", "InvalidApiKey", "InvalidInput", "AccessDenied",
+                                "Arrearage", "ModelNotFound", "DataInspectionFailed", "Throttling"):
+                        recipe["quality_tag_provider_code"] = code
+                except (ValueError, AttributeError, OSError):
+                    pass
             elif cause is not None:
                 recipe["quality_tag_cause"] = type(cause).__name__
             if isinstance(exc, QwenAPIError) and "预算" in str(exc):
@@ -134,6 +141,8 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
                 diagnostics["error_type"] = result.get("quality_tag_error", "unknown")
                 if "quality_tag_http_status" in result:
                     diagnostics["http_status"] = result["quality_tag_http_status"]
+                if "quality_tag_provider_code" in result:
+                    diagnostics["provider_code"] = result["quality_tag_provider_code"]
                 if "quality_tag_cause" in result:
                     diagnostics["cause_type"] = result["quality_tag_cause"]
             break
