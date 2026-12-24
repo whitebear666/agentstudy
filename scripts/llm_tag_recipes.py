@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
+import os
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -69,22 +72,84 @@ def tag_recipes(recipes: List[Dict[str, Any]], client: Any) -> List[Dict[str, An
     return tagged
 
 
+def _write_checkpoint(path: Path, value: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                         delete=False) as handle:
+            temporary = Path(handle.name)
+            json.dump(value, handle, ensure_ascii=False, indent=2)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+
+
+def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limit=0):
+    """只复用同一输入中已成功的模型标注；失败项可在续跑时重试。"""
+    fingerprint = hashlib.sha256(json.dumps(recipes, ensure_ascii=False, sort_keys=True,
+                                           separators=(",", ":")).encode("utf-8")).hexdigest()
+    completed = {}
+    if checkpoint.exists():
+        if not resume:
+            raise FileExistsError("检查点已存在，请使用 --resume 或选择新输出路径")
+        saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+        if saved.get("input_sha256") != fingerprint or not isinstance(saved.get("completed"), dict):
+            raise ValueError("检查点与当前输入不匹配")
+        completed = saved["completed"]
+        for index, item in completed.items():
+            if (not index.isdigit() or not 0 <= int(index) < len(recipes) or not isinstance(item, dict)
+                    or item.get("quality_tag_status") != "model"
+                    or item.get("name") != recipes[int(index)].get("name")):
+                raise ValueError("检查点记录无效")
+            _validate_tags(item.get("quality_tags"))
+    attempted = 0
+    for index, recipe in enumerate(recipes):
+        if str(index) in completed:
+            continue
+        if limit and attempted >= limit:
+            break
+        result = tag_recipes([recipe], client)[0]
+        attempted += 1
+        if result["quality_tag_status"] != "model":
+            # 失败不标记完成，保留检查点供下次续跑。
+            break
+        completed[str(index)] = result
+        _write_checkpoint(checkpoint, {"input_sha256": fingerprint, "completed": completed})
+    return [completed.get(str(i), recipe) for i, recipe in enumerate(recipes)], attempted, len(completed)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--input", type=Path, default=ROOT / "data" / "recipes_tagged.json")
     parser.add_argument("--output", type=Path, default=ROOT / "data" / "recipes_quality_tagged.json")
     parser.add_argument("--limit", type=int, default=0, help="0表示处理全部；建议先用小数字试跑")
+    parser.add_argument("--resume", action="store_true", help="从同一输入的检查点继续")
     args = parser.parse_args()
     input_path = resolve_project_path(args.input)
     output_path = resolve_project_path(args.output)
+    checkpoint = output_path.with_name(output_path.name + ".checkpoint.json")
+    if args.limit < 0 or input_path in (output_path, checkpoint):
+        raise SystemExit("限制不能为负，且输出不能覆盖输入")
+    if output_path.exists() and not args.resume:
+        raise SystemExit("输出已存在，请使用 --resume 或选择新路径")
+    if output_path.exists() and args.resume and not checkpoint.exists():
+        raise SystemExit("已有输出缺少对应检查点，拒绝覆盖")
     recipes = load_json(input_path)
     if not isinstance(recipes, list):
         raise SystemExit("输入必须为菜谱数组")
-    selected = recipes[:args.limit] if args.limit > 0 else recipes
     with track_model_usage() as usage:
-        result = tag_recipes(selected, get_qwen_client())
-    save_json(output_path, result + recipes[len(selected):])
-    print(json.dumps({"tagged": len(result), "output": str(output_path), "model_usage": usage.summary()}, ensure_ascii=False))
+        try:
+            result, attempted, completed = tag_with_checkpoint(recipes, get_qwen_client(), checkpoint,
+                                                              resume=args.resume, limit=args.limit)
+        except (ValueError, FileExistsError) as exc:
+            raise SystemExit(str(exc)) from exc
+    _write_checkpoint(output_path, result)
+    print(json.dumps({"attempted": attempted, "completed": completed, "total": len(recipes),
+                      "output": str(output_path), "model_usage": usage.summary()}, ensure_ascii=False))
 
 
 if __name__ == "__main__":
