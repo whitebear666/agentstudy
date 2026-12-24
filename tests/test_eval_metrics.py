@@ -1,4 +1,4 @@
-from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost, compare_reports
+from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost, compare_reports, select_cases
 from models import DayPlan, Meal, MealSet, UserPrefs
 from skills.meal_classifier import MealClassifierSkill
 import pytest
@@ -10,6 +10,16 @@ def test_comparison_rejects_different_cases_and_preserves_missing_metrics():
     assert compare_reports(before, after)["budget"]["delta"] is None
     with pytest.raises(ValueError):
         compare_reports(before, {**after, "seed": 2})
+    with pytest.raises(ValueError):
+        compare_reports(before, {**after, "selected_case_ids": ["one"]})
+
+
+def test_case_selection_preserves_order_and_rejects_unknown_ids():
+    cases = [{"id": "one"}, {"id": "two"}, {"id": "three"}]
+    assert select_cases(cases, ["three", "one", "one"]) == [cases[0], cases[2]]
+    assert select_cases(cases, []) == cases
+    with pytest.raises(ValueError, match="未知用例"):
+        select_cases(cases, ["missing"])
 from skills.ingredient_normalizer import normalize_shopping
 
 

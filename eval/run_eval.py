@@ -40,7 +40,9 @@ def rate(bad, total):
 
 def compare_reports(baseline, current):
     """Compare only metrics with evidence in both reports."""
-    if baseline.get("cases_sha256") != current.get("cases_sha256") or baseline.get("seed") != current.get("seed"):
+    if (baseline.get("cases_sha256") != current.get("cases_sha256")
+            or baseline.get("seed") != current.get("seed")
+            or baseline.get("selected_case_ids") != current.get("selected_case_ids")):
         raise ValueError("用例版本或随机种子不同，不能直接比较")
     result = {}
     for name, metric in current.get("metrics", {}).items():
@@ -51,6 +53,17 @@ def compare_reports(baseline, current):
                         "before_denominator": previous.get("denominator", 0),
                         "after_denominator": metric.get("denominator", 0)}
     return result
+
+
+def select_cases(cases, requested):
+    """按原始顺序选择用例，拒绝拼错的 ID，避免误发模型请求。"""
+    if not requested:
+        return cases
+    ids = set(requested)
+    unknown = ids - {c["id"] for c in cases}
+    if unknown:
+        raise ValueError("未知用例：" + ", ".join(sorted(unknown)))
+    return [c for c in cases if c["id"] in ids]
 
 
 def spicy_level(tags):
@@ -116,6 +129,10 @@ def evaluate_case(case, seed, mode="local"):
     start = time.perf_counter()
     if mode == "local":
         plans, shopping = agent.plan(prefs, pantry_data=pantry)
+    elif mode == "manual-model":
+        from app.agents.menu_manual import run_manual_menu
+
+        plans, shopping = run_manual_menu(agent, prefs, pantry_data=pantry, enable_llm_proposal=True)
     elif mode == "graph-model":
         from app.agents.menu_graph import run_menu_graph
 
@@ -124,8 +141,10 @@ def evaluate_case(case, seed, mode="local"):
     else:
         raise ValueError("未知评测模式")
     elapsed = time.perf_counter() - start
-    trace = getattr(agent, "last_execution_trace", []) if mode == "graph-model" else []
+    trace = getattr(agent, "last_execution_trace", []) if mode != "local" else []
     tokens = sum(step.get("total_tokens", 0) or 0 for step in trace if step.get("node") == "model_decision")
+    proposal_errors = [step.get("error_type", "unknown") for step in trace
+                       if step.get("node") == "proposal_fallback"]
     classifier = MealClassifierSkill()
     nutrition = NutritionCalculator()
     counts = defaultdict(lambda: [0, 0])
@@ -204,7 +223,8 @@ def evaluate_case(case, seed, mode="local"):
     checks["days"] = len(plans) == prefs.days
     checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": tokens,
-            "proposal_status": getattr(agent, "last_proposal_status", None) if mode == "graph-model" else "disabled",
+            "proposal_status": getattr(agent, "last_proposal_status", None) if mode != "local" else "disabled",
+            "proposal_errors": proposal_errors,
             "counts": dict(counts), "checks": checks, "unknown_spice_dishes": unknown_spice, "unknown_nutrition_days": unknown_days,
             "calorie_deviation": calorie_deviation, "fixture_checks": fixture_checks,
             "nutrition_checks": nutrition_checks,
@@ -216,8 +236,9 @@ def main():
     parser.add_argument("--baseline", action="store_true")
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--compare", type=Path, help="与指定 JSON 报告比较（不覆盖基线）")
-    parser.add_argument("--mode", choices=("local", "graph-model"), default="local",
-                        help="graph-model 会调用配置的模型并可能产生费用")
+    parser.add_argument("--mode", choices=("local", "manual-model", "graph-model"), default="local",
+                        help="manual-model 和 graph-model 会调用配置的模型并可能产生费用")
+    parser.add_argument("--case", action="append", default=[], help="只运行指定用例 ID，可重复指定")
     args = parser.parse_args()
     payload = yaml.safe_load(CASES.read_text(encoding="utf-8"))
     cases = payload["cases"]
@@ -226,6 +247,25 @@ def main():
         raise SystemExit("评测用例尚未全部批准")
     if args.baseline and args.mode != "local":
         raise SystemExit("原始基线仅允许本地模式")
+    if args.baseline and args.case:
+        raise SystemExit("原始基线必须运行完整用例集")
+    try:
+        cases = select_cases(cases, args.case)
+    except ValueError as exc:
+        raise SystemExit(str(exc)) from exc
+    identity = {"seed": args.seed, "cases_sha256": hashlib.sha256(CASES.read_bytes()).hexdigest(),
+                "selected_case_ids": [c["id"] for c in cases]}
+    previous = None
+    if args.compare:
+        path = args.compare if args.compare.is_absolute() else ROOT / args.compare
+        previous = json.loads(path.read_text(encoding="utf-8"))
+        # 旧的完整报告没有选例字段；仅允许与完整用例集比较。
+        if "selected_case_ids" not in previous:
+            previous = {**previous, "selected_case_ids": [c["id"] for c in payload["cases"]]}
+        try:
+            compare_reports(previous, identity)
+        except ValueError as exc:
+            raise SystemExit(str(exc)) from exc
     results = [evaluate_case(c, args.seed, args.mode) for c in cases]
     totals = defaultdict(lambda: [0, 0])
     for result in results:
@@ -236,15 +276,17 @@ def main():
         totals[key]
     metrics = {k: {"numerator": n, "denominator": d, "rate": rate(n, d)} for k, (n, d) in totals.items()}
     deviations = [v for r in results for v in r["calorie_deviation"]]
-    report = {"seed": args.seed, "mode": args.mode, "cases_sha256": hashlib.sha256(CASES.read_bytes()).hexdigest(),
+    statuses = defaultdict(int)
+    for result in results:
+        statuses[result["proposal_status"] or "unknown"] += 1
+    report = {**identity, "mode": args.mode, "proposal_status_counts": dict(statuses),
               "mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
               "unknown_nutrition_days": sum(r["unknown_nutrition_days"] for r in results),
               "unknown_spice_dishes": sum(r["unknown_spice_dishes"] for r in results),
               "metrics": metrics, "average_seconds": sum(r["seconds"] for r in results) / len(results),
               "model_tokens": sum(r["tokens"] for r in results), "results": results}
-    if args.compare:
-        path = args.compare if args.compare.is_absolute() else ROOT / args.compare
-        report["comparison"] = compare_reports(json.loads(path.read_text(encoding="utf-8")), report)
+    if previous is not None:
+        report["comparison"] = compare_reports(previous, report)
     directory = ROOT / "eval/reports"
     directory.mkdir(parents=True, exist_ok=True)
     stem = "baseline" if args.baseline else datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -256,6 +298,7 @@ def main():
     lines += [f"| {k} | {v['numerator']} | {v['denominator']} | {v['rate'] if v['rate'] is not None else '不可评估'} |" for k, v in metrics.items()]
     lines += ["", f"平均耗时：{report['average_seconds']:.3f} 秒；模型 token：{report['model_tokens']}。", "逐例数据见同名 JSON。"]
     lines += [f"未知辣度菜品：{report['unknown_spice_dishes']}；营养数据不足天数：{report['unknown_nutrition_days']}。",
+              f"模型建议状态统计：{json.dumps(dict(statuses), ensure_ascii=False)}。回退不算模型成功。",
               "固定回归数据检查与实际菜单指标分别记录，不混入指标分母。"]
     for result in results:
         if result["fixture_checks"]:
