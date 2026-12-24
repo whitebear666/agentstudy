@@ -27,6 +27,8 @@ def _spicy_level(tags: Dict[str, Any]) -> int | str:
     value = tags.get("spicy_level")
     if isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= 3:
         return value
+    if "spicy_level" in tags:
+        return "未知"
     legacy = {"none": 0, "mild": 1, "medium": 2, "hot": 3}
     return legacy.get(tags.get("spicy"), "未知")
 

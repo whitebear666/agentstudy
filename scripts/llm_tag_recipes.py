@@ -18,7 +18,7 @@ from tools import resolve_project_path
 
 
 SYSTEM = """你是菜谱数据标注员。只根据菜名、食材和步骤返回一个JSON对象，不要猜测未知事实。
-字段：spicy_level为0到3整数；meal_types为breakfast/lunch/dinner数组；
+字段：spicy_level为0到3整数或null（未知）；meal_types为breakfast/lunch/dinner数组；
 diet_type为meat/vegetarian/mixed/unknown；dish_role为main/side/staple/soup/snack/unknown数组。"""
 
 
@@ -28,8 +28,8 @@ def _validate_tags(value: Any) -> Dict[str, Any]:
     level = value.get("spicy_level")
     meals, roles = value.get("meal_types"), value.get("dish_role")
     diet = value.get("diet_type")
-    if type(level) is not int or not 0 <= level <= 3:
-        raise ValueError("辣度必须为0到3整数")
+    if level is not None and (type(level) is not int or not 0 <= level <= 3):
+        raise ValueError("辣度必须为0到3整数或null")
     if not isinstance(meals, list) or any(x not in {"breakfast", "lunch", "dinner"} for x in meals):
         raise ValueError("餐次标签无效")
     if diet not in {"meat", "vegetarian", "mixed", "unknown"}:
@@ -45,9 +45,9 @@ def tag_recipes(recipes: List[Dict[str, Any]], client: Any) -> List[Dict[str, An
     for source in recipes:
         recipe = dict(source)
         fallback = infer_tags(recipe.get("name", ""), recipe.get("ingredients", {}), recipe.get("steps", []))
-        spicy_map = {"none": 0, "mild": 1, "medium": 2, "hot": 3, "unknown": 0}
+        spicy_map = {"none": 0, "mild": 1, "medium": 2, "hot": 3}
         fallback_quality = {
-            "spicy_level": spicy_map.get(fallback.get("spicy", "unknown"), 0),
+            "spicy_level": spicy_map.get(fallback.get("spicy", "unknown")),
             "meal_types": fallback.get("meal_type", []),
             "diet_type": "unknown",
             "dish_role": ["soup"] if fallback.get("is_soup") else ["unknown"],

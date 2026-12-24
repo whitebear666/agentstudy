@@ -29,6 +29,13 @@ def test_invalid_model_tags_fall_back_and_keep_error_type_only():
     assert tagged["quality_tag_status"] == "rule_fallback"
     assert tagged["quality_tag_error"] == "ValueError"
     assert "secret" not in str(tagged)
+    assert tagged["quality_tags"]["spicy_level"] == 2
+
+
+def test_unknown_spice_is_not_invented_as_non_spicy():
+    tagged = tag_recipes([{"name": "家常菜", "ingredients": {}, "steps": []}], FakeClient(ValueError()))[0]
+    assert tagged["quality_tags"]["spicy_level"] is None
+    assert _validate_tags({"spicy_level": None, "meal_types": [], "diet_type": "unknown", "dish_role": ["unknown"]})["spicy_level"] is None
 
 
 def test_quality_tag_schema_rejects_out_of_range_spice():
