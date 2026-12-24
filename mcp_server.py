@@ -1,7 +1,7 @@
-"""只读菜谱 MCP 服务端。
+"""家庭菜单 MCP 服务端。
 
-作用：通过官方 MCP SDK 向兼容客户端提供公开菜谱搜索和详情查询。
-关联模块：读取 data/recipes_tagged.json（缺失时回退 recipes.json），不访问用户数据库、会话或库存。
+作用：通过官方 MCP SDK 提供公开查询和按账号授权的工具。
+关联模块：复用 Agent 工具注册表与 SQLite；个人数据需要有效登录会话，库存写入还需确认令牌。
 启动：python mcp_server.py（使用 MCP 标准输入/输出传输）。
 """
 
@@ -19,9 +19,61 @@ from mcp.server.fastmcp import FastMCP
 import database
 from agent import GroceryMealAgent
 from models import UserPrefs
+from app.agent.tools import AgentToolRegistry
 
 ROOT = Path(__file__).resolve().parent
 mcp = FastMCP("今天吃点啥菜谱")
+
+
+def _read_tool(name: str, arguments: dict, personal: bool = False):
+    user = _authenticate() if personal else None
+    if personal and user is None:
+        database.add_mcp_audit_event(None, name, "read", "unauthorized")
+        return {"error": "需要有效的应用登录会话"}
+    user_id = user["id"] if user else None
+    try:
+        result = AgentToolRegistry(user_id=user_id).call(name, arguments)
+    except Exception:
+        database.add_mcp_audit_event(user_id, name, "read", "error")
+        return {"error": "只读工具执行失败，请检查参数"}
+    database.add_mcp_audit_event(user_id, name, "read", "success")
+    return result
+
+
+@mcp.tool(meta={"permission": "read"})
+def get_pantry() -> Dict[str, Any]:
+    """查询当前登录账号的库存。"""
+    return _read_tool("get_pantry", {}, personal=True)
+
+
+@mcp.tool(meta={"permission": "read"})
+def get_expiring_items(days: int = 3) -> Dict[str, Any]:
+    """查询当前账号未来指定天数内临期的库存。"""
+    return _read_tool("get_expiring_items", {"days": days}, personal=True)
+
+
+@mcp.tool(meta={"permission": "read"})
+def get_nutrition(recipe_names: List[str]) -> Dict[str, Any]:
+    """按公开菜名估算营养；无法计算的食材不视为零。"""
+    return _read_tool("get_nutrition", {"recipe_names": recipe_names})
+
+
+@mcp.tool(meta={"permission": "read"})
+def check_budget(shopping_list: Dict[str, str], budget: float) -> Dict[str, Any]:
+    """按参考价检查预算；数据不足时无法确定是否在预算内。"""
+    return _read_tool("check_budget", {"shopping_list": shopping_list, "budget": budget})
+
+
+@mcp.tool(meta={"permission": "read"})
+def get_meal_history(days: int = 30) -> Dict[str, Any]:
+    """查询当前账号近期菜单菜名。"""
+    return _read_tool("get_meal_history", {"days": days}, personal=True)
+
+
+@mcp.tool(meta={"permission": "read"})
+def get_weather() -> Dict[str, Any]:
+    """读取模拟天气上下文，不代表实时天气。"""
+    return _read_tool("get_weather", {})
 
 
 @lru_cache(maxsize=1)

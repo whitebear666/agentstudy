@@ -35,12 +35,14 @@ def test_search_and_recipe_detail_are_read_only_recipe_tools(tmp_path, monkeypat
     ]
 
 
-def test_mcp_server_registers_only_public_read_tools():
+MCP_TOOLS = {"search_recipes", "get_recipe", "plan_menu", "record_feedback", "update_pantry_item",
+             "get_pantry", "get_expiring_items", "get_nutrition", "check_budget", "get_meal_history", "get_weather"}
+
+
+def test_mcp_server_registers_permission_scoped_tools():
     tools = asyncio.run(mcp_server.mcp.list_tools())
     by_name = {tool.name: tool for tool in tools}
-    assert set(by_name) == {
-        "search_recipes", "get_recipe", "plan_menu", "record_feedback", "update_pantry_item",
-    }
+    assert set(by_name) == MCP_TOOLS
     assert by_name["plan_menu"].meta["permission"] == "read"
     assert by_name["record_feedback"].meta["permission"] == "write_low"
     assert by_name["update_pantry_item"].meta["permission"] == "write_confirm"
@@ -54,9 +56,9 @@ def test_mcp_protocol_initializes_and_exposes_tools(tmp_path, monkeypatch):
         async with create_connected_server_and_client_session(mcp_server.mcp) as session:
             await session.initialize()
             result = await session.list_tools()
-            assert {tool.name for tool in result.tools} == {
-                "search_recipes", "get_recipe", "plan_menu", "record_feedback", "update_pantry_item",
-            }
+            assert {tool.name for tool in result.tools} == MCP_TOOLS
+            pantry = await session.call_tool("get_pantry", {})
+            assert "需要有效的应用登录会话" in str(pantry.content)
             reply = await session.call_tool("get_recipe", {"name": "not present"})
             assert reply.isError is False
             denied = await session.call_tool("update_pantry_item", {
@@ -66,6 +68,19 @@ def test_mcp_protocol_initializes_and_exposes_tools(tmp_path, monkeypatch):
             assert "需要有效的应用登录会话" in str(denied.content)
             assert database.list_pantry() == []
     asyncio.run(check())
+
+
+def test_mcp_pantry_read_is_scoped_to_authenticated_user(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "meal.db")
+    database.initialize_database()
+    first = database.create_user("first@example.test", "hash")
+    second = database.create_user("second@example.test", "hash")
+    database.upsert_pantry_item({"name": "鸡蛋", "quantity": 3, "unit": "个", "category": "其他"}, first["id"])
+    database.upsert_pantry_item({"name": "牛奶", "quantity": 2, "unit": "盒", "category": "其他"}, second["id"])
+    monkeypatch.setenv("MEAL_AGENT_MCP_SESSION_TOKEN", database.issue_session(first["id"]))
+    assert [item["name"] for item in mcp_server.get_pantry()["items"]] == ["鸡蛋"]
+    monkeypatch.delenv("MEAL_AGENT_MCP_SESSION_TOKEN")
+    assert "error" in mcp_server.get_pantry()
 
 
 def test_confirm_protected_pantry_write_has_no_side_effect_without_valid_confirmation(tmp_path, monkeypatch):
@@ -165,9 +180,10 @@ def test_real_stdio_client_smoke_and_authenticated_menu_plan(tmp_path, monkeypat
     )
     assert completed.returncode == 0, completed.stderr
     result = json.loads(completed.stdout)
-    assert result == {
-        "protocol": "stdio", "discovered_tools": 5, "recipe_query": "ok",
-        "permissions": "ok", "unconfirmed_write": "pending_confirmation", "personal_plan": "ok",
-    }
+    for mode in ("script", "module"):
+        assert result[mode] == {
+            "protocol": "stdio", "discovered_tools": len(MCP_TOOLS), "recipe_query": "ok",
+            "permissions": "ok", "unconfirmed_write": "pending_confirmation", "personal_plan": "ok",
+        }
     assert database.list_pantry(user["id"]) == []
     assert database.list_menu_history(user["id"]) == []

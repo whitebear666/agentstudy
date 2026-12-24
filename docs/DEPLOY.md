@@ -288,6 +288,8 @@ npm run build
 .venv\Scripts\python.exe mcp_server.py
 ```
 
+也可从项目根目录执行 `python -m app.mcp_server`。两种入口使用同一服务。`get_pantry`、`get_expiring_items`、`get_meal_history` 需要登录；`get_nutrition`、`check_budget` 和模拟 `get_weather` 为公开只读工具。所有调用均按权限记录审计结果，不记录凭据或参数原文。
+
 兼容 MCP 的本地客户端可配置为（将会话令牌作为 MCP 子进程环境变量注入，不要写入仓库或分享配置文件）：
 
 ```json

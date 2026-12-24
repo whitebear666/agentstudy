@@ -15,10 +15,10 @@ from mcp.client.stdio import stdio_client
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def _server_parameters() -> StdioServerParameters:
+def _server_parameters(module: bool = False) -> StdioServerParameters:
     return StdioServerParameters(
         command=os.getenv("PYTHON") or sys.executable,
-        args=[str(ROOT / "mcp_server.py")],
+        args=["-m", "app.mcp_server"] if module else [str(ROOT / "mcp_server.py")],
         env=dict(os.environ),
         cwd=str(ROOT),
     )
@@ -36,8 +36,8 @@ def _json_result(result) -> dict:
     return {}
 
 
-async def check() -> dict:
-    server = _server_parameters()
+async def check(module: bool = False) -> dict:
+    server = _server_parameters(module=module)
     async with stdio_client(server) as (read_stream, write_stream):
         async with ClientSession(read_stream, write_stream) as session:
             await session.initialize()
@@ -46,6 +46,7 @@ async def check() -> dict:
             required = {
                 "search_recipes", "get_recipe", "plan_menu",
                 "record_feedback", "update_pantry_item",
+                "get_pantry", "get_expiring_items", "get_nutrition", "check_budget", "get_meal_history", "get_weather",
             }
             if not required.issubset(names):
                 raise RuntimeError("MCP 工具发现不完整")
@@ -81,7 +82,10 @@ async def check() -> dict:
 
 
 def main() -> None:
-    print(json.dumps(asyncio.run(check()), ensure_ascii=False))
+    async def both():
+        return {"script": await check(), "module": await check(module=True)}
+
+    print(json.dumps(asyncio.run(both()), ensure_ascii=False))
 
 
 if __name__ == "__main__":
