@@ -5,6 +5,16 @@ import json
 import pytest
 
 
+def test_model_context_excludes_unrecognized_environment_data():
+    from app.agents.menu_proposal import safe_today_status
+
+    status = {"energy": "low", "time_limit": 20, "secret": "private",
+              "environment": {"temperature_c": 28, "air_quality": "poor", "location": "private"}}
+    assert safe_today_status(status) == {"energy": "low", "time_limit": 20,
+                                        "environment": {"temperature_c": 28, "air_quality": "poor"}}
+    assert safe_today_status({"energy": "private", "time_limit": -1}) == {}
+
+
 def test_retry_returns_safe_validation_feedback_to_proposal(monkeypatch):
     calls = []
 

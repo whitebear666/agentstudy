@@ -16,6 +16,34 @@ class MenuProposalError(ValueError):
         super().__init__("菜单候选建议失败")
 
 
+def safe_today_status(status: Any) -> Dict[str, Any]:
+    """Only send bounded, recognized context fields to the model provider."""
+    if not isinstance(status, dict):
+        return {}
+    result = {}
+    allowed = {"energy": {"low", "normal", "high"}, "appetite": {"light", "normal", "hearty"},
+               "weather": {"clear", "cloudy", "rain", "snow", "storm"}}
+    for key, values in allowed.items():
+        if isinstance(status.get(key), str) and status[key] in values:
+            result[key] = status[key]
+    for key, low, high in (("time_limit", 1, 1440), ("temperature_c", -80, 65)):
+        value = status.get(key)
+        if type(value) in (int, float) and low <= value <= high:
+            result[key] = value
+    env = status.get("environment")
+    if isinstance(env, dict):
+        clean = {}
+        for key, low, high in (("temperature_c", -80, 65), ("humidity_percent", 0, 100)):
+            value = env.get(key)
+            if type(value) in (int, float) and low <= value <= high:
+                clean[key] = value
+        if env.get("air_quality") in ("good", "moderate", "poor"):
+            clean["air_quality"] = env["air_quality"]
+        if clean:
+            result["environment"] = clean
+    return result
+
+
 def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
     registry = AgentToolRegistry(user_id=None, recipes=agent.recipe_db)
@@ -27,11 +55,7 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         "lunch_style": prefs.lunch_style,
         "dinner_style": prefs.dinner_style,
         "health_goal": prefs.health_goal,
-        "today_status": {
-            key: safe_status[key] for key in (
-                "energy", "time_limit", "appetite", "weather", "temperature_c", "environment"
-            ) if key in safe_status
-        },
+        "today_status": safe_today_status(safe_status),
     }
     if validation_feedback:
         # Do not send raw validation errors: they can contain private recipe text.
