@@ -142,5 +142,6 @@ cases:
     input: {people: 2, days: 1, budget: 180, today_status: {weather: clear, temperature_c: 34}}
     must: [all_meals_nonempty, prefer_light_dishes_when_available]
   - id: context-weekday-dinner
+    planning_start: 2026-12-21
     input: {people: 2, days: 1, budget: 180, today_status: {time_limit: 20, energy: low}}
     must: [all_meals_nonempty, respect_time_or_report_data_insufficient]

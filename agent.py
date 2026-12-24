@@ -156,13 +156,14 @@ def _is_recipe_meta_step(text: str) -> bool:
 
 
 class GroceryMealAgent:
-    def __init__(self, seed: int | None = None):
+    def __init__(self, seed: int | None = None, planning_start: date | None = None):
         self.output_dir = str(ROOT / "output")
         self.read_json = ReadJsonTool()
         self.write_json = WriteJsonTool()
         self.write_text = WriteTextTool()
 
         self._rng = random.Random(seed)
+        self.planning_start = planning_start
 
         self.recipe_db: List[Meal] = []
         self.recipe_meta: Dict[str, dict] = {}
@@ -634,7 +635,7 @@ class GroceryMealAgent:
         dinner_candidates = candidate_window(dinner_pool, 520)
         weekday_dinner_candidates = self._weekday_dinner_candidates(dinner_candidates)
         self.last_schedule_notes = []
-        planning_start = date.today()
+        planning_start = self.planning_start or date.today()
         has_weekday = any((planning_start + timedelta(days=i)).weekday() < 5 for i in range(prefs.days))
         if has_weekday:
             self.last_schedule_notes.append("工作日晚餐优先限于20分钟内，周末放宽")
@@ -711,6 +712,12 @@ class GroceryMealAgent:
             add_mealset(dp.lunch)
             add_mealset(dp.dinner)
 
+        limit = (prefs.today_status or {}).get("time_limit")
+        if type(limit) in (int, float) and limit > 0 and any(
+            mealset_total_time(getattr(day, kind)) > limit
+            for day in day_plans for kind in ("breakfast", "lunch", "dinner")
+        ):
+            self.last_schedule_notes.append("部分整餐预计时间超过今日可用时间，请调整菜数或预留更多时间")
         return day_plans, normalize_shopping(need)
 
     def render_markdown(self, prefs: UserPrefs, plans: List[DayPlan]) -> str:

@@ -317,6 +317,7 @@
 
 ## 44. `context-weekday-dinner`
 
+- 固定规划起始日：2026-12-21（周一），避免运行日期影响工作日场景。
 - 输入：`{"people":2,"days":1,"budget":180,"today_status":{"time_limit":20,"energy":"low"}}`
 - 必须满足：`["all_meals_nonempty","respect_time_or_report_data_insufficient"]`
 - 审核状态：通过

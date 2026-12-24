@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import time
+from datetime import date
 from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
@@ -19,6 +20,7 @@ from skills.ingredient_normalizer import (
     ALIASES, NON_INGREDIENTS, NON_INGREDIENT_PATTERNS, normalize_shopping,
 )
 from skills.meal_classifier import MealClassifierSkill
+from skills.cooking_profile import mealset_total_time
 from skills.nutrition_calculator import NutritionCalculator
 from skills.price_fetcher import PriceFetcher, PriceInfo
 from skills.shopping_list_optimizer import ShoppingListOptimizer
@@ -136,7 +138,7 @@ def reference_cost_coverage(shopping):
     return {"known_subtotal": round(total, 2), "unknown_items": unknown, "complete": unknown == 0}
 
 
-def check_requirements(case, plans, shopping, prefs, cost, fixture_checks):
+def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, schedule_notes=()):
     """逐条核验可观测约束；无证据的软偏好不冒充通过。"""
     meals = [m for day in plans for kind in MEALS for m in dishes(getattr(day, kind))]
     classifier = MealClassifierSkill()
@@ -170,6 +172,16 @@ def check_requirements(case, plans, shopping, prefs, cost, fixture_checks):
                 for m in (getattr(d, k).main, getattr(d, k).side, *getattr(d, k).extras) if m)
         elif requirement == "estimated_total_cost_lte_budget":
             value = cost <= prefs.budget if cost is not None and prefs.budget is not None else None
+        elif requirement in ("prefer_warm_dishes_when_available", "prefer_light_dishes_when_available"):
+            # Without the eligible candidate pool, output alone cannot prove a preference was honored.
+            value = None
+        elif requirement == "respect_time_or_report_data_insufficient":
+            limit = (prefs.today_status or {}).get("time_limit")
+            known = bool(plans) and all(m.meta.cook_time_minutes for d in plans for k in MEALS
+                                        for m in dishes(getattr(d, k)))
+            if known and limit:
+                within = all(mealset_total_time(getattr(d, k)) <= limit for d in plans for k in MEALS)
+                value = within or any("超过今日可用时间" in note for note in schedule_notes)
         elif requirement == "nutrition_report_present":
             value = bool(plans)  # The evaluator always produces an estimate or an insufficient-data status.
         elif requirement == "protein_estimate_present":
@@ -210,7 +222,8 @@ def check_requirements(case, plans, shopping, prefs, cost, fixture_checks):
 def evaluate_case(case, seed, mode="local"):
     prefs = UserPrefs(**case["input"])
     pantry = {p["name"]: p for p in case.get("pantry", [])}
-    agent = GroceryMealAgent(seed=seed)
+    start_date = date.fromisoformat(str(case["planning_start"])) if case.get("planning_start") else None
+    agent = GroceryMealAgent(seed=seed, planning_start=start_date)
     start = time.perf_counter()
     if mode == "local":
         plans, shopping = agent.plan(prefs, pantry_data=pantry)
@@ -313,7 +326,8 @@ def evaluate_case(case, seed, mode="local"):
         counts["budget_met"] = [0, 1]
     checks["days"] = len(plans) == prefs.days
     checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
-    requirements = check_requirements(case, plans, shopping, prefs, cost, fixture_checks)
+    requirements = check_requirements(case, plans, shopping, prefs, cost, fixture_checks,
+                                      getattr(agent, "last_schedule_notes", ()))
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": tokens,
             "proposal_status": getattr(agent, "last_proposal_status", None) if mode != "local" else "disabled",
             "proposal_errors": proposal_errors,
