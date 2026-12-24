@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import re
 from typing import Dict, List, Optional, Tuple, Callable
 from collections import defaultdict
 
@@ -132,6 +133,8 @@ class ShoppingListOptimizer:
         categorized: Dict[str, List[Dict]] = defaultdict(list)
         category_totals: Dict[str, float] = defaultdict(float)
         total_price = 0.0
+        known_subtotal = 0.0
+        unknown_items = 0
 
         # 批量获取价格
         shopping_dict = normalize_shopping(shopping_dict)
@@ -162,6 +165,16 @@ class ShoppingListOptimizer:
                 item_price = unit_price * num
                 estimate_note = "缺少价格数据，按默认参考价估算"
 
+            explicit_quantity = bool(re.fullmatch(r"\s*\d+(?:\.\d+)?\s*[^\d+；]+\s*", qty_str))
+            known_price = bool(price_info and source != "unknown" and
+                               (source != "mock" or ingredient in self.price_fetcher.MOCK_PRICES))
+            convertible = "粗略" not in estimate_note and "不匹配" not in estimate_note and "缺少" not in estimate_note
+            price_complete = explicit_quantity and known_price and convertible
+            if price_complete:
+                known_subtotal += item_price
+            else:
+                unknown_items += 1
+
             categorized[category].append({
                 "name": ingredient,
                 "qty": f"{num:.0f}" if num == int(num) else f"{num:.1f}",
@@ -171,6 +184,7 @@ class ShoppingListOptimizer:
                 "price_source": source,
                 "store": store,
                 "estimate_note": estimate_note,
+                "price_complete": price_complete,
             })
             total_price += item_price
             category_totals[category] += item_price
@@ -183,6 +197,9 @@ class ShoppingListOptimizer:
         result["统计"] = dict(
             总项目数=total_items,
             预估总价=round(total_price, 2),
+            已知小计=round(known_subtotal, 2),
+            未知项目数=unknown_items,
+            估价完整=bool(ingredients) and unknown_items == 0,
             分类小计={category: round(amount, 2) for category, amount in category_totals.items()},
             价格更新时间=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         )
@@ -190,7 +207,8 @@ class ShoppingListOptimizer:
         if budget is not None:
             result["统计"]["预算"] = budget
             result["统计"]["剩余"] = round(budget - total_price, 2)
-            result["统计"]["是否超支"] = total_price > budget
+            result["统计"]["是否超支"] = (True if known_subtotal > budget else
+                False if ingredients and unknown_items == 0 else None)
 
         # 确保分类顺序固定
         ordered_result = {}
@@ -226,11 +244,16 @@ class ShoppingListOptimizer:
         lines.append("## 📊 统计信息\n")
         lines.append(f"- 总项目数：{stats.get('总项目数', 0)}")
         lines.append(f"- 预估总价：¥{stats.get('预估总价', 0)}")
+        if not stats.get("估价完整", False):
+            lines.append(f"- 估价数据不足：{stats.get('未知项目数', 0)} 项；已知小计 ¥{stats.get('已知小计', 0)}，总价含粗略估算")
         lines.append(f"- 价格更新时间：{stats.get('价格更新时间', '未知')}")
 
         if '预算' in stats:
             lines.append(f"- 预算：¥{stats['预算']}")
-            lines.append(f"- 预算剩余：¥{stats['剩余']}")
+            if stats.get("估价完整", False):
+                lines.append(f"- 预算剩余：¥{stats['剩余']}")
+            elif stats.get("是否超支") is None:
+                lines.append("- 无法判断是否在预算内")
             if stats.get('是否超支'):
                 lines.append("- ⚠️ 预算超支！可以考虑替换掉一些高价食材")
 

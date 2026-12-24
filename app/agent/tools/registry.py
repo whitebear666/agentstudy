@@ -62,7 +62,9 @@ TOOL_DEFINITIONS: Dict[str, Dict[str, Any]] = {
             "shopping_list": {"type": "object", "additionalProperties": {"type": "string"}},
             "budget": {"type": "number", "minimum": 0},
         }, "required": ["shopping_list", "budget"], "additionalProperties": False},
-        "output_schema": {"type": "object", "required": ["estimated_total", "within_budget", "price_source"]},
+        "output_schema": {"type": "object", "required": ["estimated_total", "within_budget", "price_source", "known_subtotal", "unknown_items"],
+                          "properties": {"within_budget": {"type": ["boolean", "null"]},
+                                         "known_subtotal": {"type": "number"}, "unknown_items": {"type": "integer"}}},
     },
     "get_meal_history": {
         "permission": "read", "description": "读取近期已保存菜单中的菜名，不返回购物或账号信息。",
@@ -233,8 +235,11 @@ class AgentToolRegistry:
             total = float(stats.get("预估总价", 0))
         except Exception as exc:
             raise AgentToolError("预算估算暂时不可用") from exc
+        over = stats.get("是否超支")
         return {"estimated_total": round(total, 2), "budget": float(budget),
-                "within_budget": total <= float(budget), "price_source": "本地模拟/缓存参考价"}
+                "within_budget": None if over is None else not over,
+                "known_subtotal": stats.get("已知小计", 0), "unknown_items": stats.get("未知项目数", 0),
+                "price_source": "本地模拟/缓存参考价；总价含粗略估算"}
 
     def get_meal_history(self, days: int = 30) -> Dict[str, Any]:
         if self.user_id is None:

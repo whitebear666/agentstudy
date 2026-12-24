@@ -38,8 +38,18 @@ def test_optimizer_keeps_categories_and_estimates_mixed_units(tmp_path, monkeypa
     assert result["统计"]["总项目数"] == 4
     assert result["统计"]["预估总价"] == 21.5
     assert sum(result["统计"]["分类小计"].values()) == 21.5
-    assert result["统计"]["是否超支"] is True
+    assert result["统计"]["是否超支"] is None
+    assert result["统计"]["未知项目数"] == 3
     assert "按每个约150克换算" in optimizer.to_markdown(result)
+
+
+def test_budget_distinguishes_complete_unknown_and_proven_overrun(tmp_path, monkeypatch):
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "prices.json"))
+    optimizer = ShoppingListOptimizer()
+    assert optimizer.optimize({"鸡蛋": "2个"}, 5)["统计"]["是否超支"] is False
+    partial = {"鸡蛋": "2个", "盐": "适量"}
+    assert optimizer.optimize(partial, 5)["统计"]["是否超支"] is None
+    assert optimizer.optimize(partial, 1)["统计"]["是否超支"] is True
 
 
 def test_unclassified_ingredients_are_not_dropped(tmp_path, monkeypatch):

@@ -818,7 +818,8 @@ function PlanQualityReport({ report }) {
       <em>{report.planned_days} 天</em>
       <em>{report.shopping_item_count} 项待购</em>
       {report.budget_status ? <em>{report.budget_status}</em> : null}
-      {Number.isFinite(report.estimated_cost) ? <em>参考总价 ¥{report.estimated_cost.toFixed(1)}</em> : null}
+      {Number.isFinite(report.estimated_cost) ? <em>{report.price_estimate_complete === false ? '含粗略估算' : '参考总价'} ¥{report.estimated_cost.toFixed(1)}</em> : null}
+      {report.price_estimate_complete === false ? <em>已知小计 ¥{Number(report.known_cost_subtotal || 0).toFixed(1)}，{report.unknown_cost_items} 项数据不足</em> : null}
       {Number.isFinite(report.budget_remaining_estimate) ? <em>预算差额 ¥{report.budget_remaining_estimate.toFixed(1)}</em> : null}
       {Object.entries(report.estimated_cost_by_category || {}).map(([category, amount]) => (
         <em key={`cost-${category}`}>{category}约 ¥{Number(amount).toFixed(1)}</em>

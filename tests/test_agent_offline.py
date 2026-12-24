@@ -131,7 +131,7 @@ def test_agent_run_creates_outputs(tmp_path, monkeypatch):
         report = json.load(f)
     assert report["estimated_cost"] >= 0
     assert report["price_basis"] == "模拟参考价，非实时门店报价"
-    assert report["budget_status"].startswith("模拟估价：")
+    assert report["budget_status"].startswith(("模拟估价：", "估价数据不足"))
 
     with open(tmp_path / "output" / "shopping_list.json", "r", encoding="utf-8") as f:
         data = json.load(f)

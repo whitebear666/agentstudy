@@ -205,8 +205,10 @@ def test_reroll_day_endpoint_updates_menu(tmp_path, monkeypatch):
     assert report["estimated_cost"] >= 0
     if report["estimated_over_budget"]:
         assert report["budget_status"].startswith("模拟估价：预计超出预算")
-    else:
+    elif report["estimated_over_budget"] is False:
         assert report["budget_status"].startswith("模拟估价：预算内")
+    else:
+        assert report["budget_status"].startswith("估价数据不足")
     assert "重排" in response["reply"]
 
 
