@@ -28,6 +28,16 @@ from skills.meal_classifier import MealClassifierSkill
 from skills.meal_composer import CandidateMeal
 
 
+def test_no_safe_fallback_rejects_instead_of_reintroducing_avoided_food():
+    import pytest
+    from models import UserPrefs
+
+    planner = GroceryMealAgent(seed=1)
+    planner.recipe_db = []
+    with pytest.raises(ValueError, match="忌口"):
+        planner.plan(UserPrefs(days=1, avoid=["鸡蛋", "鸡胸肉"]))
+
+
 def test_mixed_protein_vegetable_dish_counts_once_as_protein():
     features = MealClassifierSkill().classify("西红柿炒蛋", {"鸡蛋": "2个", "西红柿": "1个"})
 

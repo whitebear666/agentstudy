@@ -516,7 +516,12 @@ class GroceryMealAgent:
 
         meals = self._filter_recipes(prefs.avoid)
         if not meals:
-            meals = DEFAULT_RECIPE_DB
+            meals = [meal for meal in DEFAULT_RECIPE_DB if not any(
+                term.strip() and (term.strip() in meal.name or any(term.strip() in key for key in meal.ingredients))
+                for term in (prefs.avoid or [])
+            )]
+        if not meals:
+            raise ValueError("没有符合忌口要求的菜谱，请调整条件或补充菜谱")
 
         stock_priority = _stock_priority(fridge, pantry)
         if prefs.clear_inventory_mode:
