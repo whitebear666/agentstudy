@@ -280,4 +280,5 @@ def replay_menu_graph(agent, prefs, retry_index: int = 0, pantry_data=None):
         "pantry_data": pantry_data,
         "save_output": False,
         "generation_attempt": int(retry_index),
+        "enable_llm_proposal": False,
     })

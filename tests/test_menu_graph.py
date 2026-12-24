@@ -4,6 +4,17 @@ import json
 
 import pytest
 
+
+def test_replay_does_not_enable_model_from_environment(monkeypatch):
+    from app.agents.menu_graph import replay_menu_graph
+
+    monkeypatch.setenv("MEAL_AGENT_LLM_MENU_PROPOSAL", "1")
+    monkeypatch.setattr("llm_qwen.get_qwen_client", lambda: pytest.fail("replay called model"))
+    agent = FakeAgent([_plan()], {})
+    result = replay_menu_graph(agent, UserPrefs(days=1))
+    assert result["proposal_status"] == "disabled"
+    assert not agent.persisted
+
 from app.agents.menu_graph import analyze_menu_artifacts, build_menu_graph, replay_menu_graph, run_menu_graph, _traced_node
 from models import DayPlan, Meal, MealSet, RecipeMeta, UserPrefs
 from skills.budget_enforcer import BudgetEnforcerSkill
