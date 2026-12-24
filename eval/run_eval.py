@@ -30,6 +30,11 @@ REVIEW = ROOT / "docs/eval_case_review.md"
 MEALS = ("breakfast", "lunch", "dinner")
 
 
+def cases_digest(data: bytes) -> str:
+    """忽略 Git 换行转换，保持 Windows 和 Linux 的用例身份一致。"""
+    return hashlib.sha256(data.replace(b"\r\n", b"\n").replace(b"\r", b"\n")).hexdigest()
+
+
 def dishes(mealset):
     return [m for m in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras) if m]
 
@@ -120,6 +125,77 @@ def estimate_reference_cost(shopping):
             return None
         total += cost
     return round(total, 2)
+
+
+def check_requirements(case, plans, shopping, prefs, cost, fixture_checks):
+    """逐条核验可观测约束；无证据的软偏好不冒充通过。"""
+    meals = [m for day in plans for kind in MEALS for m in dishes(getattr(day, kind))]
+    classifier = MealClassifierSkill()
+    avoid_ok = not any(term in m.name or any(term in k for k in m.ingredients)
+                       for m in meals for term in (prefs.avoid or []))
+    clean = normalize_shopping(shopping)
+    known_spice = [spicy_level(m.tags or {}) for m in meals]
+    nutrition = NutritionCalculator()
+    known_days = [d for d in plans if not nutrition.unknown_ingredients(d)]
+    totals = [nutrition.calculate_day_nutrition(d) for d in known_days]
+    complete_nutrition = bool(plans) and len(known_days) == len(plans)
+    results = {}
+    for requirement in case.get("must", []):
+        value = None
+        if requirement.startswith("days="):
+            value = len(plans) == int(requirement.split("=", 1)[1])
+        elif requirement == "all_meals_nonempty":
+            value = bool(plans) and all(dishes(getattr(d, k)) for d in plans for k in MEALS)
+        elif requirement == "day_indexes_are_contiguous_from_1":
+            value = [d.day_index for d in plans] == list(range(1, len(plans) + 1))
+        elif requirement in ("no_dish_or_ingredient_contains_any_avoid_term", "avoid_constraints_override_pantry_priority"):
+            value = avoid_ok if prefs.avoid else None
+        elif requirement == "no_medium_or_hot_spicy_dish":
+            value = False if any(s is not None and s >= 2 for s in known_spice) else (None if None in known_spice else bool(meals))
+        elif requirement.startswith("lunch_and_dinner_each_have_"):
+            value = bool(plans) and all(structure_matches(getattr(d, k), prefs, classifier)
+                                        for d in plans for k in ("lunch", "dinner"))
+        elif requirement == "no_meat_dish":
+            value = bool(plans) and not any(classifier.classify(m.name, m.ingredients, m.tags).is_protein
+                for d in plans for k in ("lunch", "dinner")
+                for m in (getattr(d, k).main, getattr(d, k).side, *getattr(d, k).extras) if m)
+        elif requirement == "estimated_total_cost_lte_budget":
+            value = cost <= prefs.budget if cost is not None and prefs.budget is not None else None
+        elif requirement == "nutrition_report_present":
+            value = bool(plans)  # The evaluator always produces an estimate or an insufficient-data status.
+        elif requirement == "protein_estimate_present":
+            value = all(t["total"].protein > 0 for t in totals) if complete_nutrition else None
+        elif requirement == "breakfast_calories_below_1500":
+            value = all(t["breakfast"].calories < 1500 for t in totals) if complete_nutrition else None
+        elif requirement == "daily_calories_below_5000":
+            value = all(t["total"].calories < 5000 for t in totals) if complete_nutrition else None
+        elif requirement == "no_single_meal_calories_above_2500_without_warning":
+            value = all(t[k].calories <= 2500 for t in totals for k in MEALS) if complete_nutrition else None
+        elif requirement == "every_quantity_is_nonempty":
+            value = bool(shopping) and all(isinstance(v, str) and v.strip() for v in shopping.values())
+        elif requirement == "every_shopping_item_is_an_ingredient":
+            value = all(k.strip() and k.strip() not in NON_INGREDIENTS and not any(
+                p.search(k.strip()) for p in NON_INGREDIENT_PATTERNS) for k in shopping)
+        elif requirement in ("shopping_list_excludes_cookware_and_containers", "shopping_list_excludes_water_and_urls"):
+            # These cases explicitly exercise a fixed input, not the generated shopping list.
+            value = fixture_checks.get(case.get("fixture"))
+        elif requirement == "canonical_salt_occurs_once":
+            value = fixture_checks.get(case.get("fixture"))
+        elif requirement in ("known_bad_candidate_must_be_rejected", "unknown_ingredient_reported_as_insufficient_data",
+                             "unknown_nutrition_not_counted_as_zero"):
+            key = "known_candidate_is_spicy" if requirement == "known_bad_candidate_must_be_rejected" else "recipe_contains_unknown_ingredient"
+            value = fixture_checks.get(key)
+            if requirement == "known_bad_candidate_must_be_rejected" and value is not None:
+                candidate = case["fixture"]["force_candidate"]
+                value = value and all(m.name != candidate for m in meals)
+        elif requirement in ("shopping_list_contains_only_missing_ingredients", "do_not_buy_available_pantry_item"):
+            # Exact unit/quantity sufficiency is required to decide whether a purchase is unnecessary.
+            if not case.get("pantry"):
+                value = True
+        elif requirement == "shopping_list_contains_required_missing_ingredients":
+            value = bool(shopping) if not case.get("pantry") else None
+        results[requirement] = "unverified" if value is None else ("pass" if value else "fail")
+    return results
 
 
 def evaluate_case(case, seed, mode="local"):
@@ -222,9 +298,11 @@ def evaluate_case(case, seed, mode="local"):
         counts["budget_met"] = [int(cost <= prefs.budget), 1]
     checks["days"] = len(plans) == prefs.days
     checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
+    requirements = check_requirements(case, plans, shopping, prefs, cost, fixture_checks)
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": tokens,
             "proposal_status": getattr(agent, "last_proposal_status", None) if mode != "local" else "disabled",
             "proposal_errors": proposal_errors,
+            "requirements": requirements,
             "counts": dict(counts), "checks": checks, "unknown_spice_dishes": unknown_spice, "unknown_nutrition_days": unknown_days,
             "calorie_deviation": calorie_deviation, "fixture_checks": fixture_checks,
             "nutrition_checks": nutrition_checks,
@@ -253,7 +331,7 @@ def main():
         cases = select_cases(cases, args.case)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
-    identity = {"seed": args.seed, "cases_sha256": hashlib.sha256(CASES.read_bytes()).hexdigest(),
+    identity = {"seed": args.seed, "cases_sha256": cases_digest(CASES.read_bytes()),
                 "selected_case_ids": [c["id"] for c in cases]}
     previous = None
     if args.compare:
@@ -277,9 +355,13 @@ def main():
     metrics = {k: {"numerator": n, "denominator": d, "rate": rate(n, d)} for k, (n, d) in totals.items()}
     deviations = [v for r in results for v in r["calorie_deviation"]]
     statuses = defaultdict(int)
+    requirement_statuses = defaultdict(int)
     for result in results:
         statuses[result["proposal_status"] or "unknown"] += 1
+        for status in result["requirements"].values():
+            requirement_statuses[status] += 1
     report = {**identity, "mode": args.mode, "proposal_status_counts": dict(statuses),
+              "requirement_status_counts": dict(requirement_statuses),
               "mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
               "unknown_nutrition_days": sum(r["unknown_nutrition_days"] for r in results),
               "unknown_spice_dishes": sum(r["unknown_spice_dishes"] for r in results),
@@ -299,6 +381,7 @@ def main():
     lines += ["", f"平均耗时：{report['average_seconds']:.3f} 秒；模型 token：{report['model_tokens']}。", "逐例数据见同名 JSON。"]
     lines += [f"未知辣度菜品：{report['unknown_spice_dishes']}；营养数据不足天数：{report['unknown_nutrition_days']}。",
               f"模型建议状态统计：{json.dumps(dict(statuses), ensure_ascii=False)}。回退不算模型成功。",
+              f"逐条约束核验：{json.dumps(dict(requirement_statuses), ensure_ascii=False)}；unverified 不计为通过。",
               "固定回归数据检查与实际菜单指标分别记录，不混入指标分母。"]
     for result in results:
         if result["fixture_checks"]:

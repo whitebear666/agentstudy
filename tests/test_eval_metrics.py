@@ -1,7 +1,12 @@
-from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost, compare_reports, select_cases
+from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost, compare_reports, select_cases, cases_digest, check_requirements
 from models import DayPlan, Meal, MealSet, UserPrefs
 from skills.meal_classifier import MealClassifierSkill
 import pytest
+
+
+def test_case_digest_is_independent_of_checkout_line_endings():
+    assert cases_digest(b"cases:\n  - id: one\n") == cases_digest(b"cases:\r\n  - id: one\r\n")
+    assert cases_digest(b"one\n") != cases_digest(b"two\n")
 
 
 def test_comparison_rejects_different_cases_and_preserves_missing_metrics():
@@ -20,6 +25,19 @@ def test_case_selection_preserves_order_and_rejects_unknown_ids():
     assert select_cases(cases, []) == cases
     with pytest.raises(ValueError, match="未知用例"):
         select_cases(cases, ["missing"])
+
+
+def test_requirements_distinguish_failure_and_missing_evidence():
+    meal = Meal("香菜拌菜", {"香菜": "10g"}, [], tags={"spicy": "unknown"})
+    mealset = MealSet(meal)
+    plans = [DayPlan(1, mealset, mealset, mealset)]
+    case = {"must": ["days=1", "no_dish_or_ingredient_contains_any_avoid_term",
+                     "no_medium_or_hot_spicy_dish", "prefer_warm_dishes_when_available",
+                     "estimated_total_cost_lte_budget"]}
+    result = check_requirements(case, plans, {}, UserPrefs(days=1, avoid=["香菜"], budget=100), None, {})
+    assert result == {"days=1": "pass", "no_dish_or_ingredient_contains_any_avoid_term": "fail",
+                      "no_medium_or_hot_spicy_dish": "unverified", "prefer_warm_dishes_when_available": "unverified",
+                      "estimated_total_cost_lte_budget": "unverified"}
 from skills.ingredient_normalizer import normalize_shopping
 
 
