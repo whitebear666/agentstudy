@@ -119,7 +119,8 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
             break
         completed[str(index)] = result
         _write_checkpoint(checkpoint, {"input_sha256": fingerprint, "completed": completed})
-    return [completed.get(str(i), recipe) for i, recipe in enumerate(recipes)], attempted, len(completed)
+    return [completed.get(str(i), {**recipe, "quality_tag_status": "pending"})
+            for i, recipe in enumerate(recipes)], attempted, len(completed)
 
 
 def main() -> None:

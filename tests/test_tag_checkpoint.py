@@ -19,8 +19,9 @@ def test_resume_reuses_success_and_retries_failed_record(tmp_path):
     recipes = [{"name": f"菜{i}", "ingredients": {"白菜": "100g"}, "steps": ["煮熟"]} for i in range(3)]
     checkpoint = tmp_path / "checkpoint.json"
     first = Client(fail_at=2)
-    _, attempted, completed = tag_with_checkpoint(recipes, first, checkpoint)
+    partial, attempted, completed = tag_with_checkpoint(recipes, first, checkpoint)
     assert (attempted, completed, first.calls) == (2, 1, 2)
+    assert [r["quality_tag_status"] for r in partial] == ["model", "pending", "pending"]
     second = Client()
     result, attempted, completed = tag_with_checkpoint(recipes, second, checkpoint, resume=True)
     assert (attempted, completed, second.calls) == (2, 3, 2)
