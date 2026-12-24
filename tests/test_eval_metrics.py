@@ -1,4 +1,4 @@
-from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches
+from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost
 from models import DayPlan, Meal, MealSet, UserPrefs
 from skills.meal_classifier import MealClassifierSkill
 from skills.ingredient_normalizer import normalize_shopping
@@ -7,6 +7,12 @@ from skills.ingredient_normalizer import normalize_shopping
 def test_rates_do_not_invent_empty_denominators():
     assert rate(0, 0) is None
     assert rate(1, 4) == 0.25
+
+
+def test_reference_cost_requires_known_prices_and_units():
+    assert estimate_reference_cost({}) is None
+    assert estimate_reference_cost({"未定价食材": "1个"}) is None
+    assert estimate_reference_cost({"鸡蛋": "2个"}) is not None
 
 
 def test_spice_labels_preserve_unknowns():

@@ -20,7 +20,8 @@ from skills.ingredient_normalizer import (
 )
 from skills.meal_classifier import MealClassifierSkill
 from skills.nutrition_calculator import NutritionCalculator
-from skills.price_fetcher import PriceFetcher
+from skills.price_fetcher import PriceFetcher, PriceInfo
+from skills.shopping_list_optimizer import ShoppingListOptimizer
 from scripts.tag_recipes import infer_tags
 from tools import ROOT
 
@@ -68,6 +69,29 @@ def structure_matches(mealset, prefs, classifier):
     return ((prefs.dish_count is None or len(items) == prefs.dish_count)
             and (prefs.meat_count is None or sum(f.is_protein for f in features) == prefs.meat_count)
             and (prefs.vegetable_count is None or sum(f.is_veg for f in features) == prefs.vegetable_count))
+
+
+def estimate_reference_cost(shopping):
+    """Use the application's reference conversion without writing price caches."""
+    shopping = normalize_shopping(shopping)
+    if not shopping:
+        return None
+    optimizer = ShoppingListOptimizer()
+    total = 0.0
+    for name, quantity in shopping.items():
+        from agent import _parse_shopping_quantity
+
+        parsed = _parse_shopping_quantity(quantity)
+        if not parsed or name not in PriceFetcher.MOCK_PRICES:
+            return None
+        price, unit = PriceFetcher.MOCK_PRICES[name]
+        amount, source_unit = parsed
+        info = PriceInfo(price, unit, "mock", "", "模拟价格")
+        cost, reason = optimizer._estimate_item_price(name, amount, source_unit, info)
+        if "粗略" in reason or "不匹配" in reason:
+            return None
+        total += cost
+    return round(total, 2)
 
 
 def evaluate_case(case, seed):
@@ -143,32 +167,15 @@ def evaluate_case(case, seed):
     counts["shopping_pollution"] = [sum(not k.strip() or k.strip() in NON_INGREDIENTS or
         any(p.search(k.strip()) for p in NON_INGREDIENT_PATTERNS) for k in shopping), len(shopping)]
     counts["shopping_duplicates"] = [len(shopping) - len({ALIASES.get(k, k) for k in shopping}), len(shopping)]
-    fetcher = PriceFetcher()
-    cost = 0.0
-    priced = bool(shopping)
-    from agent import _parse_shopping_quantity
-    units = {"g": 0.002, "克": 0.002, "kg": 2, "千克": 2, "斤": 1, "个": 1, "只": 1, "根": 1, "块": 1, "片": 1, "颗": 1, "ml": 1, "毫升": 1, "l": 1000, "升": 1000}
-    for name, qty in shopping.items():
-        parsed = _parse_shopping_quantity(qty)
-        if name not in fetcher.MOCK_PRICES or not parsed:
-            priced = False
-            continue
-        price, unit = fetcher.MOCK_PRICES[name]
-        amount, src = parsed
-        if src == unit.lower():
-            cost += amount * price
-        elif src in units and unit.lower() in units and ((src in {"g", "克", "kg", "千克", "斤"}) == (unit.lower() in {"g", "克", "kg", "千克", "斤"})) and src in {"g", "克", "kg", "千克", "斤"}:
-            cost += amount * units[src] / units[unit.lower()] * price
-        else:
-            priced = False
-    if prefs.budget is not None and priced:
+    cost = estimate_reference_cost(shopping) if shopping else None
+    if prefs.budget is not None and cost is not None:
         counts["budget_met"] = [int(cost <= prefs.budget), 1]
     checks["days"] = len(plans) == prefs.days
     checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": 0,
             "counts": dict(counts), "checks": checks, "unknown_spice_dishes": unknown_spice, "unknown_nutrition_days": unknown_days,
             "calorie_deviation": calorie_deviation, "fixture_checks": fixture_checks,
-            "estimated_cost": round(cost, 2) if priced else None}
+            "estimated_cost": cost}
 
 
 def main():
