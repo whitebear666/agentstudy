@@ -18,17 +18,25 @@ def test_model_context_excludes_unrecognized_environment_data():
 def test_retry_returns_safe_validation_feedback_to_proposal(monkeypatch):
     calls = []
 
+    class RetryAgent(FakeAgent):
+        def plan(self, prefs, pantry_data=None, retry_index=0, candidate_rankings=None):
+            if retry_index == 0:
+                return [], {}
+            return super().plan(prefs, pantry_data, retry_index, candidate_rankings)
+
     def proposal(agent, prefs, client, validation_feedback=None):
         calls.append(validation_feedback)
         return {"breakfast": ["西红柿炒蛋"]}, []
 
     monkeypatch.setattr("llm_qwen.get_qwen_client", lambda: object())
     monkeypatch.setattr("app.agents.menu_proposal.propose_recipe_rankings", proposal)
-    agent = FakeAgent([_plan()], {})
-    build_menu_graph().invoke({"agent": agent, "prefs": UserPrefs(days=1),
-                               "enable_llm_proposal": True, "save_output": False,
-                               "quality_error": "private details"})
-    assert calls == ["private details"]
+    agent = RetryAgent([_plan()], {})
+    result = build_menu_graph().invoke({"agent": agent, "prefs": UserPrefs(days=1),
+                                       "enable_llm_proposal": True, "save_output": False})
+    assert len(calls) == 2
+    assert calls[0] is None
+    assert "菜单天数校验失败" in calls[1]
+    assert result["quality_report"]["retry_count"] == 1
 
 
 def test_replay_does_not_enable_model_from_environment(monkeypatch):
