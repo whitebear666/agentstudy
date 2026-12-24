@@ -65,6 +65,19 @@ def test_generic_loop_keeps_safe_trace_when_model_response_is_invalid():
     assert "not json" not in json.dumps(loop.last_trace, ensure_ascii=False)
 
 
+def test_model_failure_keeps_safe_trace():
+    class FailingClient:
+        def generate(self, **kwargs):
+            raise RuntimeError("private details")
+
+    loop = AgentToolLoop(FailingClient(), AgentToolRegistry(None, recipes=[]))
+    with pytest.raises(RuntimeError):
+        loop.run("查询")
+    assert loop.last_trace[0]["status"] == "error"
+    assert loop.last_trace[0]["error_type"] == "RuntimeError"
+    assert "private details" not in json.dumps(loop.last_trace)
+
+
 def test_generic_loop_bounds_history_and_filters_untrusted_roles():
     client = FakeClient([{"type": "final", "answer": "完成"}])
     history = [

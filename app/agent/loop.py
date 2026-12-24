@@ -108,7 +108,13 @@ class AgentToolLoop:
                 trace.append({"node": "loop_limit", "status": "error", "error_type": "TokenBudgetExceeded"})
                 raise AgentToolError("Agent 达到本轮 token 预算")
             call_started = perf_counter()
-            raw = self.client.generate(prompt=prompt, system=system, temperature=0.0)
+            try:
+                raw = self.client.generate(prompt=prompt, system=system, temperature=0.0)
+            except Exception as exc:
+                trace.append({"node": "model_decision", "status": "error",
+                              "duration_ms": (perf_counter() - call_started) * 1000,
+                              "error_type": type(exc).__name__})
+                raise
             model_elapsed = perf_counter() - call_started
             usage = getattr(self.client, "last_usage", {})
             if not isinstance(usage, dict) or not isinstance(usage.get("total_tokens"), int):

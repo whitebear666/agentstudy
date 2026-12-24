@@ -17,7 +17,7 @@ import json
 from typing import Dict, List
 
 from command_schema import Command
-from llm_qwen import get_qwen_client, QwenAPIError
+from llm_qwen import get_qwen_client, QwenAPIError, is_non_retryable_model_error
 from prompts import COMMAND_PARSE_SYSTEM
 
 
@@ -65,5 +65,7 @@ def parse_command_with_qwen(
 
         except Exception as e:
             last_err = e
+            if is_non_retryable_model_error(e):
+                break
 
-    raise CommandParseError(f"Failed to parse command. Last error: {last_err}")
+    raise CommandParseError(f"命令解析失败（{type(last_err).__name__}）") from None

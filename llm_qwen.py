@@ -19,6 +19,7 @@ import math
 import os
 import time
 import urllib.request
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from contextvars import ContextVar
 from contextlib import contextmanager
@@ -29,6 +30,18 @@ from typing import Any, Dict, List, Optional
 
 class QwenAPIError(Exception):
     pass
+
+
+def is_non_retryable_model_error(error: Exception) -> bool:
+    """请求或账户配置错误不会因立即重试而恢复。"""
+    seen = set()
+    current = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        if isinstance(current, HTTPError):
+            return current.code in {400, 401, 402, 403, 404, 422}
+        current = current.__cause__ or current.__context__
+    return False
 
 
 def _usage_summary(usage: Any, prompt: str, system: Optional[str], answer: str) -> Dict[str, Any]:
