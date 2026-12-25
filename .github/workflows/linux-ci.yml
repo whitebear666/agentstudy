@@ -39,6 +39,8 @@ jobs:
         run: .venv/bin/python scripts/check_mcp_stdio.py
       - name: Rehearse SQLite backup and restore with synthetic data
         run: .venv/bin/python -m scripts.rehearse_restore
+      - name: Rehearse SQLite migration and rollback with synthetic data
+        run: .venv/bin/python -m scripts.rehearse_upgrade
       - name: Run fixed-date local quality evaluation
         run: .venv/bin/python -m eval.run_eval --start-date 2026-12-21 --fail-on-violations
       - name: Install frontend dependencies
