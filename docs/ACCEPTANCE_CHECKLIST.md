@@ -36,6 +36,8 @@
 
 自动 stdio 子进程冒烟已由 Linux CI 覆盖；GUI 自然语言体验仍需人工验收。
 
+本机安装并登录 Codex CLI 后，可运行 `python -m scripts.check_codex_mcp`，用临时合成账号发起一次真实自然语言调用，并检查七天三餐工具结果。仅在本次 CLI 配置中启用并批准只读 `plan_menu`，不修改全局配置；会消耗 Codex 用量，需联网。该验证不代替 GUI 人工体验审核。Codex 配置说明见 [官方参考](https://developers.openai.com/ja-JP/docs/config-file/config-reference)。
+
 ## 4. Linux 服务器演练
 
 在目标服务器按 `docs/DEPLOY.md` 首次部署，确认 HTTPS、来源白名单、文件权限和服务健康检查。部署升级前备份 SQLite、用户菜谱和需要保留的输出；按部署文档停服务、保留旧数据库、从备份恢复并启动，检查 SQLite 完整性、API 健康和账号数据，再演练升级与回滚。若启用 Open-Meteo 天气，检查结果旁署名/许可链接，并确认免费 API 只用于非商业场景；商业服务必须换用获许可的计划或供应商。记录系统发行版、Python/Node 版本、备份位置、恢复耗时和结果；不要把生产数据或密钥放进仓库。
