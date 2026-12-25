@@ -358,6 +358,24 @@ def test_token_estimate_is_explicitly_marked_when_provider_omits_usage():
     assert llm_qwen._estimate_tokens("中" * 10) == 23
 
 
+def test_compatible_response_error_does_not_expose_provider_body(monkeypatch):
+    class Response:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_args):
+            return False
+
+        def read(self):
+            return b'{"unexpected":"private provider content"}'
+
+    monkeypatch.setattr(llm_qwen.urllib.request, "urlopen", lambda *_a, **_k: Response())
+    client = llm_qwen.OpenAICompatibleClient("secret", "model", "https://provider.test/chat/completions")
+    with pytest.raises(llm_qwen.QwenAPIError) as error:
+        client.generate("question")
+    assert "private provider content" not in str(error.value)
+
+
 def test_request_cost_is_optional_and_only_uses_provider_usage(monkeypatch):
     tracker = llm_qwen.ModelUsageTracker(512)
     tracker.record({"input_tokens": 1000, "output_tokens": 200, "total_tokens": 1200, "source": "provider"}, "model-x", "provider-a")
