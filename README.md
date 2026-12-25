@@ -34,6 +34,8 @@ flowchart LR
 
 真实模型连通性可运行 `python qwen_smoke_test.py`；该命令会发送一次请求，可能产生费用。仅在确需直连时加 `--direct`，它只影响本次进程。若提示账户欠费，请在供应商控制台核对账单；配置检查脚本不会发起请求。
 
+使用百炼 DeepSeek 时，在本地 `.env` 设置 `AI_PROVIDER=bailian-deepseek`，复用已有 `QWEN_API_KEY`（必须与百炼地域匹配）。默认模型为 `deepseek-v4.1-flash-1017`，可用 `BAILIAN_DEEPSEEK_MODEL` 和 `BAILIAN_DEEPSEEK_BASE_URL` 覆盖。修改后重启服务。不会自动切换到其他付费模型；试用额度耗尽后请检查账单和计费设置。
+
 工具循环、重试与 MCP 权限分级详见 [Agent 架构图](docs/AGENT_ARCHITECTURE.md)。
 
 ## 快速启动

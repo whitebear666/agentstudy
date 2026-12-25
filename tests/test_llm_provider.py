@@ -45,6 +45,17 @@ def test_qwen_default_uses_current_low_cost_model(monkeypatch):
     assert client.base_url == llm_qwen.QWEN_MULTIMODAL_ENDPOINT
 
 
+def test_bailian_deepseek_is_explicitly_selected(monkeypatch):
+    _clear_model_configuration(monkeypatch)
+    monkeypatch.setenv("QWEN_API_KEY", "test-key")
+    monkeypatch.setenv("AI_PROVIDER", "bailian-deepseek")
+    client = llm_qwen.get_qwen_client()
+    assert isinstance(client, llm_qwen.OpenAICompatibleClient)
+    assert client.model == "deepseek-v4.1-flash-1017"
+    assert client.base_url == "https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions"
+    assert llm_qwen.get_default_provider() == "bailian-deepseek"
+
+
 def test_qwen_text_model_keeps_text_generation_endpoint(monkeypatch):
     _clear_model_configuration(monkeypatch)
     monkeypatch.setenv("QWEN_API_KEY", "test-key")

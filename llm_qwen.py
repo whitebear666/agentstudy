@@ -225,6 +225,9 @@ def reset_provider_override(token) -> None:
 
 def available_providers() -> List[Dict[str, str]]:
     providers = []
+    if _get_config_value("AI_PROVIDER", "qwen").strip().lower() == "bailian-deepseek" and _get_env_key(KEY_NAMES):
+        providers.append({"id": "bailian-deepseek", "name": "百炼 DeepSeek", "model":
+                          _get_config_value("BAILIAN_DEEPSEEK_MODEL", "deepseek-v4.1-flash-1017")})
     if _get_env_key(KEY_NAMES):
         providers.append({"id": "qwen", "name": "通义千问", "model": _get_config_value("QWEN_MODEL", "qwen3.8-flash")})
     generic = _generic_compatible_config()
@@ -535,6 +538,14 @@ def get_config_value(name: str, default: str = "") -> str:
 
 def get_qwen_client():
     provider = (_provider_override.get() or get_default_provider()).strip().lower()
+    if provider == "bailian-deepseek":
+        key = _get_env_key(KEY_NAMES)
+        if not key:
+            raise QwenAPIError("缺少百炼 API Key")
+        return OpenAICompatibleClient(api_key=key,
+            model=_get_config_value("BAILIAN_DEEPSEEK_MODEL", "deepseek-v4.1-flash-1017"),
+            base_url=_normalize_chat_completions_url(_get_config_value(
+                "BAILIAN_DEEPSEEK_BASE_URL", "https://dashscope.aliyuncs.com/compatible-mode/v1")))
     if provider in {"qwen", "dashscope"}:
         key = _get_env_key(KEY_NAMES)
         if not key:
