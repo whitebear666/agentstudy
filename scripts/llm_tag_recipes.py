@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import csv
 import hashlib
 import json
 import os
@@ -83,7 +84,7 @@ def _write_checkpoint(path: Path, value: Any) -> None:
             temporary.unlink(missing_ok=True)
 
 
-def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limit=0, diagnostics=None):
+def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limit=0, diagnostics=None, priority_names=()):
     """只复用同一输入中已成功的模型标注；失败项可在续跑时重试。"""
     fingerprint = hashlib.sha256(json.dumps(recipes, ensure_ascii=False, sort_keys=True,
                                            separators=(",", ":")).encode("utf-8")).hexdigest()
@@ -110,7 +111,14 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
             tags = _validate_tags(item.get("quality_tags"))
             completed[index] = {**recipes[int(index)], "quality_tags": tags, "quality_tag_status": "model"}
     attempted = 0
-    for index, recipe in enumerate(recipes):
+    priority = set(priority_names)
+    names = [recipe.get("name") for recipe in recipes]
+    if priority - set(names) or any(names.count(name) != 1 for name in priority):
+        raise ValueError("优先菜名不存在或在输入中不唯一")
+    # 检查点始终使用原始索引；优先顺序不改变输入指纹和输出顺序。
+    order = sorted(range(len(recipes)), key=lambda i: names[i] not in priority)
+    for index in order:
+        recipe = recipes[index]
         if str(index) in completed:
             continue
         if limit and attempted >= limit:
@@ -140,6 +148,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, default=ROOT / "data" / "recipes_quality_tagged.json")
     parser.add_argument("--limit", type=int, default=0, help="0表示处理全部；建议先用小数字试跑")
     parser.add_argument("--resume", action="store_true", help="从同一输入的检查点继续")
+    parser.add_argument("--priority-audit", type=Path, help="优先标注指定抽检 CSV 中的菜名")
     args = parser.parse_args()
     input_path = resolve_project_path(args.input)
     output_path = resolve_project_path(args.output)
@@ -153,11 +162,16 @@ def main() -> None:
     recipes = load_json(input_path)
     if not isinstance(recipes, list):
         raise SystemExit("输入必须为菜谱数组")
+    priority_names = ()
+    if args.priority_audit:
+        with resolve_project_path(args.priority_audit).open(encoding="utf-8-sig", newline="") as stream:
+            priority_names = [row["菜名"] for row in csv.DictReader(stream)]
     with track_model_usage() as usage:
         diagnostics = {}
         try:
             result, attempted, completed = tag_with_checkpoint(recipes, get_qwen_client(), checkpoint,
-                                                              resume=args.resume, limit=args.limit, diagnostics=diagnostics)
+                                                              resume=args.resume, limit=args.limit, diagnostics=diagnostics,
+                                                              priority_names=priority_names)
         except (ValueError, FileExistsError) as exc:
             raise SystemExit(str(exc)) from exc
     _write_checkpoint(output_path, result)

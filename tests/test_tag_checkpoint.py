@@ -19,6 +19,36 @@ class Client:
         return '{"spicy_level": 1, "meal_types": ["dinner"], "diet_type": "vegetarian", "dish_role": ["side"]}'
 
 
+def test_audit_priority_preserves_checkpoint_indices_and_output_order(tmp_path):
+    recipes = [{"name": f"菜{i}", "ingredients": {}, "steps": []} for i in range(4)]
+    seen = []
+
+    class RecordingClient(Client):
+        def generate(self, prompt, **kwargs):
+            import json
+            seen.append(json.loads(prompt)["name"])
+            return super().generate(prompt, **kwargs)
+
+    checkpoint = tmp_path / "checkpoint.json"
+    result, attempted, completed = tag_with_checkpoint(
+        recipes, RecordingClient(), checkpoint, limit=2, priority_names=["菜3", "菜1"])
+    assert seen == ["菜1", "菜3"]
+    assert (attempted, completed) == (2, 2)
+    assert [item["name"] for item in result] == [item["name"] for item in recipes]
+    assert [item["quality_tag_status"] for item in result] == ["pending", "model", "pending", "model"]
+    result, attempted, completed = tag_with_checkpoint(recipes, Client(), checkpoint, resume=True)
+    assert (attempted, completed) == (2, 4)
+
+
+def test_audit_priority_rejects_missing_or_ambiguous_names(tmp_path):
+    recipes = [{"name": "重复"}, {"name": "重复"}]
+    for names in (["不存在"], ["重复"]):
+        client = Client()
+        with pytest.raises(ValueError, match="优先菜名"):
+            tag_with_checkpoint(recipes, client, tmp_path / "checkpoint.json", priority_names=names)
+        assert client.calls == 0
+
+
 def test_resume_reuses_success_and_retries_failed_record(tmp_path):
     recipes = [{"name": f"菜{i}", "ingredients": {"白菜": "100g"}, "steps": ["煮熟"]} for i in range(3)]
     checkpoint = tmp_path / "checkpoint.json"
