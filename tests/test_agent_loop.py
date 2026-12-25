@@ -33,6 +33,7 @@ def test_generic_loop_calls_allowlisted_tool_and_returns_safe_trace():
     assert "豆腐秘密标记" not in json.dumps(result.trace, ensure_ascii=False)
     assert result.usage["total_tokens"] == 160
     assert "get_pantry" not in client.prompts[0][1]
+    assert '{"type":"tool_call","name":"search_recipes","arguments":{"limit":5}}' in client.prompts[0][1]
 
 
 def test_generic_loop_does_not_offer_write_tools_by_default():
@@ -76,6 +77,22 @@ def test_model_failure_keeps_safe_trace():
     assert loop.last_trace[0]["status"] == "error"
     assert loop.last_trace[0]["error_type"] == "RuntimeError"
     assert "private details" not in json.dumps(loop.last_trace)
+
+
+def test_compatible_client_requests_json_object(monkeypatch):
+    from llm_qwen import OpenAICompatibleClient
+
+    client = OpenAICompatibleClient("test", "model", "https://example.test/chat/completions")
+    options = []
+
+    def generate(**kwargs):
+        options.append(kwargs)
+        return '{"type":"final","answer":"完成"}'
+
+    monkeypatch.setattr(client, "generate", generate)
+    result = AgentToolLoop(client, AgentToolRegistry(None, recipes=[])).run("查询")
+    assert result.answer == "完成"
+    assert options[0]["response_format"] == {"type": "json_object"}
 
 
 def test_generic_loop_bounds_history_and_filters_untrusted_roles():
