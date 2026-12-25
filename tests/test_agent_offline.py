@@ -15,25 +15,102 @@ from __future__ import annotations
 
 import json
 import os
+from datetime import date
 
+import agent as agent_module
 from agent import GroceryMealAgent
-from models import Meal, MealSet, UserPrefs
+from models import Meal, MealSet, RecipeMeta, UserPrefs
 from prefs_extractor import extract_prefs_update_local
 from skills.cooking_profile import build_mealset_timeline, build_recipe_meta, mealset_total_time
 from skills.recipe_quality import clean_recipe_object
+from skills.price_fetcher import PriceFetcher
+from skills.meal_classifier import MealClassifierSkill
+from skills.meal_composer import CandidateMeal
+
+
+def test_no_safe_fallback_rejects_instead_of_reintroducing_avoided_food():
+    import pytest
+    from models import UserPrefs
+
+    planner = GroceryMealAgent(seed=1)
+    planner.recipe_db = []
+    with pytest.raises(ValueError, match="忌口"):
+        planner.plan(UserPrefs(days=1, avoid=["鸡蛋", "鸡胸肉"]))
+
+
+def test_mixed_protein_vegetable_dish_counts_once_as_protein():
+    features = MealClassifierSkill().classify("西红柿炒蛋", {"鸡蛋": "2个", "西红柿": "1个"})
+
+    assert features.is_protein is True
+    assert features.is_veg is False
+
+
+def test_ai_candidate_rankings_only_reorder_existing_local_candidates():
+    first = Meal("西红柿炒蛋", {"鸡蛋": "2个"}, ["炒熟"])
+    second = Meal("家常豆腐", {"豆腐": "300g"}, ["煎熟"])
+    ranked = GroceryMealAgent._rank_candidate_pool([first, second], ["家常豆腐", "未入库菜"])
+    assert [meal.name for meal in ranked] == ["家常豆腐", "西红柿炒蛋"]
+
+
+def test_recently_eaten_dishes_are_excluded_when_an_alternative_exists():
+    planner = object.__new__(GroceryMealAgent)
+    eaten = Meal("清蒸鱼", {}, [])
+    alternative = Meal("番茄炒蛋", {}, [])
+
+    remaining = planner._avoid_recent_and_feedback([eaten, alternative], ["清蒸鱼"], None)
+    all_recent_fallback = planner._avoid_recent_and_feedback([eaten], ["清蒸鱼"], None)
+
+    assert [meal.name for meal in remaining] == ["番茄炒蛋"]
+    assert [meal.name for meal in all_recent_fallback] == ["清蒸鱼"]
+
+
+def test_weekday_dinner_candidates_use_only_known_quick_recipes_with_fallback():
+    quick = CandidateMeal(Meal("快手菜", {}, [], meta=RecipeMeta(cook_time_minutes=15)), {})
+    slow = CandidateMeal(Meal("慢炖菜", {}, [], meta=RecipeMeta(cook_time_minutes=45)), {})
+    unknown = CandidateMeal(Meal("时间未知", {}, [], meta=RecipeMeta()), {})
+
+    assert GroceryMealAgent._weekday_dinner_candidates([slow, quick, unknown]) == [quick]
+    assert GroceryMealAgent._weekday_dinner_candidates([slow, unknown]) == [slow, unknown]
+
+
+def test_dinner_schedule_uses_quick_pool_on_weekdays_and_regular_pool_on_weekends():
+    quick = [CandidateMeal(Meal("快手菜", {}, [], meta=RecipeMeta(cook_time_minutes=15)), {})]
+    regular = quick + [CandidateMeal(Meal("周末慢菜", {}, [], meta=RecipeMeta(cook_time_minutes=60)), {})]
+
+    assert GroceryMealAgent._dinner_candidates_for_date(date(2026, 7, 6), quick, regular) == quick
+    assert GroceryMealAgent._dinner_candidates_for_date(date(2026, 7, 4), quick, regular) == regular
+
+
+def test_mock_environment_changes_local_recipe_ranking():
+    planner = object.__new__(GroceryMealAgent)
+    smoky = Meal("爆炒牛肉", {}, [], meta=RecipeMeta(cook_time_minutes=15, difficulty=2))
+    steamed = Meal("清蒸鱼", {}, [], meta=RecipeMeta(cook_time_minutes=15, difficulty=2))
+
+    ranked = planner._prefer_by_today_status([smoky, steamed], {
+        "environment": {"temperature_c": 30, "humidity_percent": 80, "air_quality": "poor", "source": "mock"},
+    })
+    assert [meal.name for meal in ranked] == ["清蒸鱼", "爆炒牛肉"]
+
+
+def test_shopping_quantity_scales_only_known_recipe_servings():
+    assert agent_module._scale_ingredient_quantity("300g", 4, 2) == "600g"
+    assert agent_module._scale_ingredient_quantity("2个", 3, 2) == "3个"
+    assert agent_module._scale_ingredient_quantity("少许", 4, 2) == "数据不足（原菜谱：少许）"
+    assert agent_module._scale_ingredient_quantity("300g", 4, None) == "数据不足（原菜谱：300g）"
 
 
 def test_agent_run_creates_outputs(tmp_path, monkeypatch):
-    # 切到临时目录，避免污染你的 output/
-    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(agent_module, "ROOT", tmp_path)
+    monkeypatch.setattr("tools.ROOT", tmp_path)
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "data" / "price_cache.json"))
 
     # 确保 data/fridge.json 可读：把仓库 data 目录映射过来
     # 这里假设你 agent.py 里是读取相对路径 data/fridge.json（如果不是，你告诉我我再改）
-    os.makedirs("data", exist_ok=True)
-    with open("data/fridge.json", "w", encoding="utf-8") as f:
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    with open(tmp_path / "data" / "fridge.json", "w", encoding="utf-8") as f:
         json.dump({"items": ["鸡蛋", "米"]}, f, ensure_ascii=False)
 
-    os.makedirs("output", exist_ok=True)
+    (tmp_path / "output").mkdir(parents=True, exist_ok=True)
 
     prefs = UserPrefs(
         people=2,
@@ -47,10 +124,16 @@ def test_agent_run_creates_outputs(tmp_path, monkeypatch):
     agent = GroceryMealAgent()
     agent.run(prefs)
 
-    assert os.path.exists("output/meal_plan.md")
-    assert os.path.exists("output/shopping_list.json")
+    assert (tmp_path / "output" / "meal_plan.md").exists()
+    assert (tmp_path / "output" / "shopping_list.json").exists()
+    assert (tmp_path / "output" / "shopping_list_optimized.json").exists()
+    with open(tmp_path / "output" / "quality_report.json", "r", encoding="utf-8") as f:
+        report = json.load(f)
+    assert report["estimated_cost"] >= 0
+    assert report["price_basis"] == "模拟参考价，非实时门店报价"
+    assert report["budget_status"].startswith(("模拟估价：", "估价数据不足"))
 
-    with open("output/shopping_list.json", "r", encoding="utf-8") as f:
+    with open(tmp_path / "output" / "shopping_list.json", "r", encoding="utf-8") as f:
         data = json.load(f)
 
     assert isinstance(data, dict)
@@ -121,6 +204,32 @@ def test_timeline_overlaps_waiting_time():
     assert any("等待时间" in title or "洗切" in title for title in titles)
 
 
+def test_today_status_changes_recipe_ranking():
+    agent = GroceryMealAgent(seed=0)
+    quick = Meal("快手青菜", {"青菜": "200g"}, ["快炒"], RecipeMeta(1, 15, 4.0))
+    elaborate = Meal("慢炖牛肉", {"牛肉": "300g"}, ["慢炖"], RecipeMeta(5, 60, 4.5))
+
+    tired = agent._prefer_by_today_status(
+        [elaborate, quick], {"energy": "low", "time_limit": 20, "appetite": "light"}
+    )
+    energetic = agent._prefer_by_today_status(
+        [quick, elaborate], {"energy": "high", "time_limit": 90, "appetite": "any"}
+    )
+
+    assert tired[0].name == "快手青菜"
+    assert energetic[0].name == "慢炖牛肉"
+
+
+def test_weather_context_changes_recipe_ranking_without_city_data():
+    agent = GroceryMealAgent(seed=0)
+    soup = Meal("番茄鸡蛋汤", {"番茄": "1个"}, ["煮汤"], RecipeMeta(1, 20, 4.0))
+    salad = Meal("凉拌黄瓜", {"黄瓜": "1根"}, ["凉拌"], RecipeMeta(1, 10, 4.0))
+    cold = agent._prefer_by_today_status([salad, soup], {"weather": "rain", "temperature_c": 8})
+    hot = agent._prefer_by_today_status([soup, salad], {"weather": "clear", "temperature_c": 34})
+    assert cold[0].name == "番茄鸡蛋汤"
+    assert hot[0].name == "凉拌黄瓜"
+
+
 def test_recipe_quality_cleans_noise_and_enriches_tags():
     cleaned = clean_recipe_object(
         {
@@ -144,10 +253,12 @@ def test_recipe_quality_cleans_noise_and_enriches_tags():
 
 
 def test_agent_prefers_expiring_pantry_ingredients(tmp_path, monkeypatch):
-    monkeypatch.chdir(tmp_path)
-    os.makedirs("data", exist_ok=True)
-    os.makedirs("output", exist_ok=True)
-    with open("data/recipes_tagged.json", "w", encoding="utf-8") as f:
+    monkeypatch.setattr(agent_module, "ROOT", tmp_path)
+    monkeypatch.setattr("tools.ROOT", tmp_path)
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "data" / "price_cache.json"))
+    (tmp_path / "data").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "output").mkdir(parents=True, exist_ok=True)
+    with open(tmp_path / "data" / "recipes_tagged.json", "w", encoding="utf-8") as f:
         json.dump(
             [
                 {
@@ -166,8 +277,9 @@ def test_agent_prefers_expiring_pantry_ingredients(tmp_path, monkeypatch):
             f,
             ensure_ascii=False,
         )
-    with open("data/pantry.json", "w", encoding="utf-8") as f:
-        json.dump({"鸡蛋": {"name": "鸡蛋", "quantity": 2, "unit": "个", "expiry_date": "2026-07-06"}}, f, ensure_ascii=False)
+    from datetime import date, timedelta
+    with open(tmp_path / "data" / "pantry.json", "w", encoding="utf-8") as f:
+        json.dump({"鸡蛋": {"name": "鸡蛋", "quantity": 2, "unit": "个", "expiry_date": (date.today() + timedelta(days=2)).isoformat()}}, f, ensure_ascii=False)
 
     agent = GroceryMealAgent()
     plans, _ = agent.plan(UserPrefs(people=2, days=1, cuisine="家常", dish_count=1, meat_count=1, vegetable_count=0))

@@ -114,6 +114,22 @@ def clean_steps(steps: Any) -> List[str]:
     return cleaned
 
 
+def validate_quality_tags(value: Any) -> Dict[str, Any]:
+    """Validate model output at both the labeling and loading boundaries."""
+    if not isinstance(value, dict) or not {"spicy_level", "meal_types", "diet_type", "dish_role"} <= value.keys():
+        raise ValueError("模型标签缺少字段")
+    level, meals, diet, roles = (value[k] for k in ("spicy_level", "meal_types", "diet_type", "dish_role"))
+    if level is not None and (type(level) is not int or not 0 <= level <= 3):
+        raise ValueError("辣度必须为0到3整数或null")
+    if not isinstance(meals, list) or any(not isinstance(x, str) or x not in {"breakfast", "lunch", "dinner"} for x in meals):
+        raise ValueError("餐次标签无效")
+    if not isinstance(diet, str) or diet not in {"meat", "vegetarian", "mixed", "unknown"}:
+        raise ValueError("荤素标签无效")
+    if not isinstance(roles, list) or any(not isinstance(x, str) or x not in {"main", "side", "staple", "soup", "snack", "unknown"} for x in roles):
+        raise ValueError("菜品角色无效")
+    return {"spicy_level": level, "meal_types": sorted(set(meals)), "diet_type": diet, "dish_role": sorted(set(roles))}
+
+
 def _ensure_list(value: Any) -> List[str]:
     if isinstance(value, list):
         return [str(item) for item in value if str(item).strip()]
@@ -169,6 +185,28 @@ def clean_recipe_object(obj: dict) -> Optional[dict]:
     cleaned["ingredients"] = ingredients
     cleaned["steps"] = steps
     cleaned["tags"] = infer_quality_tags(name, ingredients, steps, obj.get("tags") if isinstance(obj.get("tags"), dict) else {})
+    # 模型标签只在来源明确且字段有效时参与排序；已知较高辣度不能被覆盖。
+    quality = obj.get("quality_tags")
+    if obj.get("quality_tag_status") == "model" and isinstance(quality, dict):
+        try:
+            quality = validate_quality_tags(quality)
+        except ValueError:
+            return cleaned
+        tags = cleaned["tags"]
+        level = quality.get("spicy_level")
+        levels = {"none": 0, "mild": 1, "medium": 2, "hot": 3}
+        if type(level) is int and 0 <= level <= 3:
+            effective = max(level, levels.get(tags.get("spicy"), 0))
+            tags["spicy"] = ("none", "mild", "medium", "hot")[effective]
+        types = quality.get("meal_types")
+        if isinstance(types, list) and types and all(t in ("breakfast", "lunch", "dinner") for t in types):
+            tags["meal_type"] = sorted(set(types))
+        if quality.get("diet_type") in ("meat", "vegetarian", "mixed", "unknown"):
+            tags["quality_diet_type"] = quality["diet_type"]
+        roles = quality.get("dish_role")
+        if isinstance(roles, list) and all(r in ("main", "side", "staple", "soup", "snack", "unknown") for r in roles):
+            tags["quality_dish_role"] = list(roles)
+        tags["quality_source"] = "model"
     return cleaned
 
 

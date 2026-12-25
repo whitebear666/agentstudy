@@ -1,0 +1,67 @@
+name: Linux CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-build-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MEAL_AGENT_DB: /tmp/meal-agent-ci.db
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check tracked files for local secrets and personal data
+        run: python scripts/check_repo_privacy.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install and test backend
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/pytest -q
+      - name: Audit Python dependencies
+        run: |
+          .venv/bin/pip install pip-audit
+          .venv/bin/python -m pip_audit --cache-dir /tmp/pip-audit-cache -r requirements.txt
+      - name: MCP stdio subprocess smoke test
+        run: .venv/bin/python scripts/check_mcp_stdio.py
+      - name: Rehearse SQLite backup and restore with synthetic data
+        run: .venv/bin/python -m scripts.rehearse_restore
+      - name: Rehearse SQLite migration and rollback with synthetic data
+        run: .venv/bin/python -m scripts.rehearse_upgrade
+      - name: Run fixed-date local quality evaluation
+        run: .venv/bin/python -m eval.run_eval --start-date 2026-12-21 --fail-on-violations
+      - name: Install frontend dependencies
+        run: npm --prefix frontend ci
+      - name: Audit frontend dependencies
+        run: npm --prefix frontend audit --audit-level=moderate
+      - name: Test frontend account profile handling
+        run: npm --prefix frontend test
+      - name: Build frontend
+        run: npm --prefix frontend run build
+      - name: Linux API and deployment smoke test
+        env:
+          COOKIE_SECURE: "1"
+          MEAL_AGENT_ALLOWED_ORIGINS: https://meals.example.test
+        run: |
+          .venv/bin/python -c "import api_server"
+          .venv/bin/uvicorn api_server:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail http://127.0.0.1:8000/api/health >/dev/null; then break; fi
+            sleep 1
+          done
+          .venv/bin/python scripts/check_deployment.py --production

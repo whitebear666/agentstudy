@@ -14,12 +14,15 @@
 from __future__ import annotations
 
 import json
+import logging
 import serial
 import threading
 import queue
 from typing import Dict, Optional, Callable, List
 from dataclasses import dataclass, asdict
 from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -57,10 +60,10 @@ class HardwareInterface:
             self._running = True
             # 启动监听线程
             threading.Thread(target=self._listen, daemon=True).start()
-            print(f"✅ 硬件已连接: {self.port}")
+            logger.info(json.dumps({"event": "hardware_connected", "port": self.port}, ensure_ascii=False))
             return True
         except Exception as e:
-            print(f"❌ 硬件连接失败: {e}")
+            logger.exception('{"event":"hardware_connect_failed"}')
             return False
 
     def disconnect(self):
@@ -69,7 +72,7 @@ class HardwareInterface:
         if self.serial_conn and self.serial_conn.is_open:
             self.serial_conn.close()
         self.is_connected = False
-        print("🔌 硬件已断开")
+        logger.info('{"event":"hardware_disconnected"}')
 
     def _listen(self):
         """监听串口数据"""
@@ -80,7 +83,7 @@ class HardwareInterface:
                     if line:
                         self._parse_message(line)
             except Exception as e:
-                print(f"串口监听错误: {e}")
+                logger.exception('{"event":"hardware_listener_failed"}')
                 break
 
     def _parse_message(self, message: str):
@@ -119,7 +122,7 @@ class HardwareInterface:
             try:
                 handler(event)
             except Exception as e:
-                print(f"事件处理器错误: {e}")
+                logger.exception('{"event":"hardware_event_handler_failed"}')
 
     def on_event(self, handler: Callable):
         """注册事件处理器"""
@@ -134,8 +137,8 @@ class HardwareInterface:
             msg = json.dumps({"command": command, "data": data or {}})
             self.serial_conn.write((msg + "\n").encode('utf-8'))
             return True
-        except Exception as e:
-            print(f"发送命令失败: {e}")
+        except Exception:
+            logger.exception('{"event":"hardware_send_command_failed"}')
             return False
 
     def scan_nfc(self) -> Optional[str]:

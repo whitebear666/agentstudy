@@ -25,6 +25,7 @@ CommandIntent = Literal[
     "replace",  # 新增：替换某道菜
     "show_pantry",      # 新增：查看冰箱
     "update_pantry",    # 新增：更新冰箱库存
+    "recipe_question",
 ]
 
 _ALLOWED_UPDATE_KEYS = {
@@ -61,7 +62,7 @@ class Command:
 
         if not isinstance(intent, str):
             intent = "update_prefs"
-        if intent not in ("update_prefs", "generate", "show_prefs", "reset", "undo", "help", "show_menu", "replace"):
+        if intent not in ("update_prefs", "generate", "show_prefs", "reset", "undo", "help", "show_menu", "replace", "recipe_question"):
             intent = "update_prefs"
 
         if not isinstance(updates, dict):

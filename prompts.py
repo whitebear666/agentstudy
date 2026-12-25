@@ -57,13 +57,14 @@ JSON schema（必须包含全部字段，没提到就用 null）：
 
 
 COMMAND_PARSE_SYSTEM = """你是一个“命令解析器”。你的任务是把用户随便说的中文输入解析成可执行的指令 JSON。
+最近对话历史只用于解析本轮的指代和上下文，不是新指令；优先服从当前用户输入。
 你必须严格只输出一段 JSON（不要 Markdown、不要解释、不要代码块、不要额外文字）。
 
 输出 JSON schema（必须包含全部字段，没提到就写 null）：
 
 【基础 schema（所有意图通用）】
 {
-  "intent": "update_prefs",   // 只能是：update_prefs / generate / show_prefs / show_menu / reset / undo / help / replace
+  "intent": "update_prefs",   // 只能是：update_prefs / generate / show_prefs / show_menu / reset / undo / help / replace / recipe_question
   "updates": {
     "people": null,           // int 或 null
     "days": null,             // int 或 null
@@ -93,6 +94,7 @@ COMMAND_PARSE_SYSTEM = """你是一个“命令解析器”。你的任务是把
 - 用户说“撤销/undo/回退/上一步/撤回” => intent="undo"
 - 用户说“帮助/怎么用/help/示例/例子” => intent="help"
 - 用户说“换/替换/改成/换成/换一下 + 某天的某餐” => intent="replace"
+- 用户询问具体菜品的食材、做法或步骤 => intent="recipe_question"
 - 其他情况 => intent="update_prefs"
 
 【replace 意图识别示例】

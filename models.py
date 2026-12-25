@@ -41,6 +41,10 @@ class UserPrefs:
     dinner_style: Optional[str] = None
     health_goal: Optional[str] = None
     favorite_recipes: Optional[List[str]] = None
+    recent_recipes: Optional[List[str]] = None
+    feedback_avoid_recipes: Optional[List[str]] = None
+    clear_inventory_mode: bool = False
+    today_status: Optional[Dict[str, object]] = None
 
 
 @dataclass
@@ -49,6 +53,8 @@ class Meal:
     ingredients: Dict[str, str]
     steps: List[str]
     meta: RecipeMeta = field(default_factory=RecipeMeta)
+    tags: Dict[str, object] = field(default_factory=dict)
+    base_servings: Optional[int] = None
 
 
 @dataclass
@@ -57,6 +63,7 @@ class MealSet:
     side: Optional[Meal] = None
     staple: Optional[Meal] = None
     soup: Optional[Meal] = None
+    extras: List[Meal] = field(default_factory=list)
 
 
 @dataclass
