@@ -17,6 +17,7 @@ if str(ROOT) not in sys.path:
 
 from llm_qwen import QwenAPIError, get_qwen_client, safe_model_error_details, track_model_usage
 from scripts.tag_recipes import infer_tags, load_json, save_json
+from skills.recipe_quality import validate_quality_tags
 from tools import resolve_project_path
 
 
@@ -26,20 +27,7 @@ diet_type为meat/vegetarian/mixed/unknown；dish_role为main/side/staple/soup/sn
 
 
 def _validate_tags(value: Any) -> Dict[str, Any]:
-    if not isinstance(value, dict):
-        raise ValueError("模型输出必须是对象")
-    level = value.get("spicy_level")
-    meals, roles = value.get("meal_types"), value.get("dish_role")
-    diet = value.get("diet_type")
-    if level is not None and (type(level) is not int or not 0 <= level <= 3):
-        raise ValueError("辣度必须为0到3整数或null")
-    if not isinstance(meals, list) or any(x not in {"breakfast", "lunch", "dinner"} for x in meals):
-        raise ValueError("餐次标签无效")
-    if diet not in {"meat", "vegetarian", "mixed", "unknown"}:
-        raise ValueError("荤素标签无效")
-    if not isinstance(roles, list) or any(x not in {"main", "side", "staple", "soup", "snack", "unknown"} for x in roles):
-        raise ValueError("菜品角色无效")
-    return {"spicy_level": level, "meal_types": sorted(set(meals)), "diet_type": diet, "dish_role": sorted(set(roles))}
+    return validate_quality_tags(value)
 
 
 def tag_recipes(recipes: List[Dict[str, Any]], client: Any) -> List[Dict[str, Any]]:

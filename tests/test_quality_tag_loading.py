@@ -29,6 +29,27 @@ def test_rule_fallback_does_not_override_legacy_tags():
     assert "quality_source" not in clean_recipe_object(source)["tags"]
 
 
+@pytest.mark.parametrize("quality", [
+    {"spicy_level": 3},
+    {"spicy_level": True, "meal_types": ["dinner"], "diet_type": "meat", "dish_role": ["main"]},
+    {"spicy_level": 3, "meal_types": [{}], "diet_type": "meat", "dish_role": ["main"]},
+    {"spicy_level": 3, "meal_types": ["dinner"], "diet_type": [], "dish_role": ["main"]},
+])
+def test_malformed_model_tags_do_not_partially_override_legacy(quality):
+    source = {"name": "测试菜", "ingredients": {"白菜": "100g"}, "steps": ["煮熟"],
+              "tags": {"spicy": "none"}, "quality_tag_status": "model", "quality_tags": quality}
+    tags = clean_recipe_object(source)["tags"]
+    assert "quality_source" not in tags
+    assert tags["spicy"] == "none"
+
+
+def test_unknown_model_meal_types_preserve_legacy_types():
+    source = {"name": "测试菜", "ingredients": {"白菜": "100g"}, "steps": ["煮熟"],
+              "tags": {"meal_type": ["dinner"]}, "quality_tag_status": "model",
+              "quality_tags": {"spicy_level": None, "meal_types": [], "diet_type": "unknown", "dish_role": []}}
+    assert "dinner" in clean_recipe_object(source)["tags"]["meal_type"]
+
+
 def test_invalid_explicit_recipe_file_fails_instead_of_silently_falling_back(tmp_path, monkeypatch):
     path = tmp_path / "invalid.json"
     path.write_text("[]", encoding="utf-8")
