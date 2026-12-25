@@ -250,13 +250,13 @@ def catalog_digest(meals):
 def model_identity(mode):
     if mode == "local":
         return None
-    from llm_qwen import get_default_provider, get_qwen_client
+    from llm_qwen import effective_provider, get_qwen_client
 
     try:
         client = get_qwen_client()
     except Exception:
-        return {"provider": get_default_provider(), "model": None}
-    return {"provider": get_default_provider(), "model": client.model,
+        return {"provider": effective_provider(), "model": None}
+    return {"provider": effective_provider(), "model": client.model,
             "endpoint_sha256": hashlib.sha256(client.base_url.encode("utf-8")).hexdigest()}
 
 

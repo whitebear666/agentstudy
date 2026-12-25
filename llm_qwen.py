@@ -223,6 +223,10 @@ def reset_provider_override(token) -> None:
     _provider_override.reset(token)
 
 
+def effective_provider() -> str:
+    return _provider_override.get() or get_default_provider()
+
+
 def available_providers() -> List[Dict[str, str]]:
     providers = []
     if _get_config_value("AI_PROVIDER", "qwen").strip().lower() == "bailian-deepseek" and _get_env_key(KEY_NAMES):

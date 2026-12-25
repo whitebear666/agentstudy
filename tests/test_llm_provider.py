@@ -56,6 +56,20 @@ def test_bailian_deepseek_is_explicitly_selected(monkeypatch):
     assert llm_qwen.get_default_provider() == "bailian-deepseek"
 
 
+def test_evaluation_identity_uses_provider_override(monkeypatch):
+    from eval.run_eval import model_identity
+
+    _clear_model_configuration(monkeypatch)
+    monkeypatch.setenv("QWEN_API_KEY", "test-key")
+    token = llm_qwen.set_provider_override("bailian-deepseek")
+    try:
+        identity = model_identity("graph-model")
+        assert identity["provider"] == "bailian-deepseek"
+        assert identity["model"] == "deepseek-v4.1-flash-1017"
+    finally:
+        llm_qwen.reset_provider_override(token)
+
+
 def test_qwen_text_model_keeps_text_generation_endpoint(monkeypatch):
     _clear_model_configuration(monkeypatch)
     monkeypatch.setenv("QWEN_API_KEY", "test-key")
