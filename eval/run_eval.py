@@ -383,6 +383,27 @@ def evaluate_case(case, seed, mode="local", planning_start=None):
             "estimated_cost": cost}
 
 
+def quality_gate_failures(report):
+    """Return observed violations only; unknown data is not a pass or a failure."""
+    failures = []
+    for result in report.get("results", []):
+        for requirement, status in result.get("requirements", {}).items():
+            if status == "fail":
+                failures.append(f"{result['id']}: {requirement}")
+        for fixture, passed in result.get("fixture_checks", {}).items():
+            if passed is False:
+                failures.append(f"{result['id']}: {fixture}")
+        for metric in ("avoid_menus", "light_spicy", "shopping_pollution", "shopping_duplicates"):
+            numerator, denominator = result.get("counts", {}).get(metric, (0, 0))
+            if denominator and numerator:
+                failures.append(f"{result['id']}: {metric} ({numerator}/{denominator})")
+        for metric in ("structure", "breakfast_appropriate"):
+            numerator, denominator = result.get("counts", {}).get(metric, (0, 0))
+            if denominator and numerator < denominator:
+                failures.append(f"{result['id']}: {metric} ({numerator}/{denominator})")
+    return failures
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--baseline", action="store_true")
@@ -392,6 +413,7 @@ def main():
     parser.add_argument("--mode", choices=("local", "manual-model", "graph-model"), default="local",
                         help="manual-model 和 graph-model 会调用配置的模型并可能产生费用")
     parser.add_argument("--case", action="append", default=[], help="只运行指定用例 ID，可重复指定")
+    parser.add_argument("--fail-on-violations", action="store_true", help="报告写入后，若可核验约束违规则返回非零状态")
     args = parser.parse_args()
     payload = yaml.safe_load(CASES.read_text(encoding="utf-8"))
     cases = payload["cases"]
@@ -478,6 +500,10 @@ def main():
         lines += [f"| {name} | {v['before']} | {v['after']} | {v['delta']} |" for name, v in report["comparison"].items()]
     (directory / f"{stem}.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     print("\n".join(lines))
+    if args.fail_on_violations:
+        failures = quality_gate_failures(report)
+        if failures:
+            raise SystemExit("质量门槛未通过：" + "; ".join(failures))
 
 
 if __name__ == "__main__":
