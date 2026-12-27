@@ -99,6 +99,39 @@ class _FakeResponse:
         return False
 
 
+@pytest.mark.parametrize("origin", ["http://example.test", "https://*", "https://example.test/path"])
+def test_public_check_requires_https_origin(origin):
+    with pytest.raises(RuntimeError, match="HTTPS"):
+        deployment_check.check_public_origin(origin)
+
+
+def test_public_check_validates_page_and_api(monkeypatch):
+    from urllib.error import HTTPError
+
+    class Opener:
+        def open(self, url, timeout):
+            if url.endswith("/api/state"):
+                raise HTTPError(url, 401, "Unauthorized", {}, None)
+            response = _FakeResponse(200)
+            response.headers = {"Content-Type": "application/json" if url.endswith("/api/health") else "text/html"}
+            return response
+
+    monkeypatch.setattr(deployment_check, "build_opener", lambda *_args: Opener())
+    deployment_check.check_public_origin("https://example.test")
+
+
+def test_public_check_rejects_non_html(monkeypatch):
+    class Opener:
+        def open(self, *_args, **_kwargs):
+            response = _FakeResponse(200)
+            response.headers = {"Content-Type": "application/json"}
+            return response
+
+    monkeypatch.setattr(deployment_check, "build_opener", lambda *_args: Opener())
+    with pytest.raises(RuntimeError, match="首页"):
+        deployment_check.check_public_origin("https://example.test")
+
+
 def test_deployment_check_opens_database_with_uri_special_characters(tmp_path, monkeypatch):
     root = tmp_path / "project #1"
     db = root / "instance" / "meal#agent%.db"

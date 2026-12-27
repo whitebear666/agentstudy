@@ -9,7 +9,7 @@ import sqlite3
 import sys
 from pathlib import Path
 from urllib.error import HTTPError, URLError
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener, urlopen
 from urllib.parse import quote, urlsplit
 
 
@@ -85,15 +85,48 @@ def resolve_database_argument(path: Path) -> Path:
     return (candidate if candidate.is_absolute() else ROOT / candidate).resolve()
 
 
+def check_public_origin(origin: str) -> None:
+    """通过系统 TLS 校验访问公开入口，不发送账号凭据。"""
+    if not _is_https_origin(origin):
+        raise RuntimeError("公网入口必须是有效的 HTTPS 源地址")
+    base = origin.rstrip("/")
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise RuntimeError("公网入口不应重定向")
+
+    open_public = build_opener(NoRedirect).open
+
+    try:
+        with open_public(base + "/", timeout=10) as response:
+            if response.status != 200 or "text/html" not in response.headers.get("Content-Type", ""):
+                raise RuntimeError("公网首页未返回 HTML 页面")
+        with open_public(base + "/api/health", timeout=10) as response:
+            if response.status != 200 or "application/json" not in response.headers.get("Content-Type", ""):
+                raise RuntimeError("公网健康接口未返回 JSON")
+        try:
+            with open_public(base + "/api/state", timeout=10) as response:
+                status = response.status
+        except HTTPError as error:
+            status = error.code
+        if status != 401:
+            raise RuntimeError(f"公网匿名请求应返回 401，实际为 {status}")
+    except (URLError, HTTPError) as error:
+        raise RuntimeError("公网入口连接或 TLS 验证失败") from error
+    print("通过：公网 HTTPS 首页、健康接口及匿名拦截")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--api-base", default=os.getenv("API_BASE", "http://127.0.0.1:8000"))
     parser.add_argument("--db", type=Path, default=Path(os.getenv("MEAL_AGENT_DB", ROOT / "instance" / "meal_agent.db")))
     parser.add_argument("--production", action="store_true", help="同时验证 HTTPS Cookie 和来源白名单")
+    parser.add_argument("--public-origin", help="可选：检查 HTTPS 公网入口，例如 https://meals.example.com")
     args = parser.parse_args()
     db_path = resolve_database_argument(args.db)
     try:
         check(args.production, args.api_base, db_path)
+        if args.public_origin:
+            check_public_origin(args.public_origin)
     except (OSError, sqlite3.Error, RuntimeError) as error:
         print(f"部署检查失败：{error}", file=sys.stderr)
         return 1

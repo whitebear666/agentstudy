@@ -207,6 +207,8 @@ curl --fail http://127.0.0.1:8000/api/health
 
 部署后可在项目目录运行 `bash scripts/check_deployment.sh` 做生产冒烟检查。跨平台检查逻辑位于 `scripts/check_deployment.py`，验证前端构建产物、生产 Cookie/来源配置、SQLite 完整性、API 健康状态及匿名访问拦截；数据库以只读模式打开。开发环境可用 `.venv/bin/python scripts/check_deployment.py`，并按需添加 `--api-base` 或 `--db` 参数。
 
+配置真实域名和证书后，可显式添加 `--public-origin https://你的域名`，检查 HTTPS 首页、健康接口和匿名访问拦截。该检查使用系统证书验证，不发送登录凭据，也不跟随重定向；默认不访问公网。
+
 ## 密钥安全
 
 不要提交：
