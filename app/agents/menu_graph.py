@@ -22,6 +22,7 @@ from app.agents.quality_agent import MenuQualityAgent
 MAX_PLAN_RETRIES = 2
 
 class MenuPlanState(TypedDict, total=False):
+    tool_loop_mode: str
     agent: Any
     prefs: Any
     pantry_data: Optional[Dict[str, Any]]
@@ -70,9 +71,15 @@ def _propose_menu(state: MenuPlanState) -> Dict[str, Any]:
         from llm_qwen import get_qwen_client
         from app.agents.menu_proposal import propose_recipe_rankings
 
+        options = {}
+        if state.get("tool_loop_mode") == "manual":
+            from app.agent.loop import AgentToolLoop
+
+            options["loop_class"] = AgentToolLoop
         rankings, detail_trace = propose_recipe_rankings(
             state["agent"], state["prefs"], get_qwen_client(),
             validation_feedback=state.get("quality_error"),
+            **options,
         )
         return {"candidate_rankings": rankings, "proposal_status": "applied",
                 "detail_trace": detail_trace}

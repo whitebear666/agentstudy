@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any, Dict, List, Tuple
 
-from app.agent.loop import AgentToolLoop
+from app.agent.graph_loop import GraphAgentToolLoop as AgentToolLoop
 from app.agent.tools import AgentToolRegistry
 from skills.meal_classifier import MealClassifierSkill
 
@@ -103,7 +103,8 @@ def safe_validation_feedback(error: str, prefs: Any) -> Dict[str, Any]:
     return result
 
 
-def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
+def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None,
+                            loop_class=None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
     # Custom recipes can contain private names and ingredients. Keep them local.
     public_recipes = [meal for meal in agent.recipe_db if meal.tags.get("source") != "custom"]
@@ -126,7 +127,7 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         "每次搜索 limit 不超过10；最多每类10个，优先符合当前状态与时间；最终本地规则还会检查忌口、餐次和菜单结构。"
         "当前偏好上下文：" + json.dumps(context, ensure_ascii=False)
     )
-    loop = AgentToolLoop(
+    loop = (loop_class or AgentToolLoop)(
         client, registry, allowed_tools=["search_recipes", "get_weather"], max_steps=4,
         max_total_tokens=8000, timeout_seconds=35,
     )

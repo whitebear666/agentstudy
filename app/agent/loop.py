@@ -74,6 +74,15 @@ class AgentToolLoop:
             return self._run(task, history)
 
     def _run(self, task: str, history: Optional[List[Dict[str, str]]]) -> AgentLoopResult:
+        steps = self._steps(task, history)
+        while True:
+            try:
+                next(steps)
+            except StopIteration as done:
+                return done.value
+
+    def _steps(self, task: str, history: Optional[List[Dict[str, str]]]):
+        """共享单步执行协议；决策与工具执行之间交还控制权。"""
         self.last_trace = []
         self.last_usage = {"calls": 0, "total_tokens": 0, "source": "none"}
         if not isinstance(task, str) or not task.strip() or len(task) > 8000:
@@ -157,6 +166,7 @@ class AgentToolLoop:
             if not isinstance(message, dict):
                 trace[-1].update({"status": "error", "error_type": "ValueError"})
                 raise AgentToolError("模型工具决策格式无效")
+            yield "final" if message.get("type") == "final" else "tool"
             if message.get("type") == "final":
                 answer = message.get("answer")
                 if not isinstance(answer, str) or not answer.strip():
@@ -186,5 +196,6 @@ class AgentToolLoop:
             trace.append({"node": "tool_call", "tool_name": name, "status": "ok",
                           "duration_ms": (perf_counter() - tool_started) * 1000, **summaries})
             transcript.append({"tool": name, "result": json.dumps(result, ensure_ascii=False)[:12000]})
+            yield "tool_complete"
         trace.append({"node": "loop_limit", "status": "error", "error_type": "StepLimitExceeded"})
         raise AgentToolError("模型没有在允许步数内完成任务")

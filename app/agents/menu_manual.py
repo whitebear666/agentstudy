@@ -10,6 +10,7 @@ from app.agents.menu_graph import (
 def run_manual_menu(agent, prefs, *, pantry_data=None, enable_llm_proposal=False,
                     save_output=False, shopping_optimizer=None, budget_enforcer=None):
     state = {
+        "tool_loop_mode": "manual",
         "agent": agent, "prefs": prefs, "pantry_data": pantry_data,
         "enable_llm_proposal": enable_llm_proposal, "save_output": save_output,
         "shopping_optimizer": shopping_optimizer, "budget_enforcer": budget_enforcer,
