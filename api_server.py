@@ -168,6 +168,10 @@ class ModelProviderRequest(BaseModel):
 class RecipeFeedbackRequest(BaseModel):
     recipe_name: str
     feedback_type: str
+    history_id: Optional[int] = Field(default=None, gt=0)
+    day_index: Optional[int] = Field(default=None, gt=0)
+    meal_type: Optional[Literal["breakfast", "lunch", "dinner"]] = None
+    part_type: Optional[str] = Field(default=None, max_length=32)
 
 
 class EnvironmentStatus(BaseModel):
@@ -799,6 +803,15 @@ def recipe_feedback(req: RecipeFeedbackRequest, user: Dict[str, Any] = Depends(_
         raise HTTPException(status_code=422, detail="菜名不能为空且不能超过120个字符")
     if req.feedback_type not in allowed_types:
         raise HTTPException(status_code=422, detail="不支持的反馈类型")
+    position = (req.history_id, req.day_index, req.meal_type, req.part_type)
+    if any(value is not None for value in position):
+        if any(value is None for value in position):
+            raise HTTPException(status_code=422, detail="推荐菜位信息不完整")
+        try:
+            database.add_position_feedback(user["id"], name, req.feedback_type, *position)
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"ok": True}
     database.add_recipe_feedback(user["id"], name, req.feedback_type)
     return {"ok": True}
 
@@ -922,11 +935,13 @@ def generate(req: GenerateRequest) -> Dict[str, Any]:
     trace = getattr(controller.agent, "last_execution_trace", [])
     if user_id is not None and trace:
         run_id = database.add_agent_run(user_id, "menu_generation", trace)
+    history_id = None
     if user_id is not None and artifacts.get("menu"):
         prefs_data = artifacts.get("prefs") or {}
         title = f"{prefs_data.get('days', 1)}天菜单 · {prefs_data.get('people', '未知')}人"
-        database.add_menu_history(user_id, title, artifacts)
-    return {"reply": reply, "artifacts": artifacts, "recipes": _recipe_payload(), "agent_run_id": run_id}
+        history_id = database.add_menu_history(user_id, title, artifacts)
+    return {"reply": reply, "artifacts": artifacts, "recipes": _recipe_payload(),
+            "agent_run_id": run_id, "history_id": history_id}
 
 
 @app.get("/api/recipes")

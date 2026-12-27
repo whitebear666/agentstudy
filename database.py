@@ -182,6 +182,14 @@ def initialize_database() -> None:
         ):
             if column not in existing_columns:
                 db.execute(f"ALTER TABLE agent_steps ADD COLUMN {column} {sql_type}")
+        feedback_columns = {row[1] for row in db.execute("PRAGMA table_info(recipe_feedback)").fetchall()}
+        for column, sql_type in (("history_id", "INTEGER"), ("day_index", "INTEGER"),
+                                 ("meal_type", "TEXT"), ("part_type", "TEXT")):
+            if column not in feedback_columns:
+                db.execute(f"ALTER TABLE recipe_feedback ADD COLUMN {column} {sql_type}")
+        db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS idx_feedback_position
+                      ON recipe_feedback(user_id,history_id,day_index,meal_type,part_type)
+                      WHERE history_id IS NOT NULL AND feedback_type IN ('ate','skipped')""")
 
 
 def import_legacy_pantry(path: Path) -> int:
@@ -459,6 +467,33 @@ def add_recipe_feedback(user_id: int, recipe_name: str, feedback_type: str) -> N
         )
 
 
+def add_position_feedback(user_id: int, name: str, verdict: str, history_id: int,
+                          day_index: int, meal_type: str, part_type: str) -> bool:
+    """验证本人菜单的菜位，重复结算返回 False。"""
+    if verdict not in {"ate", "skipped"}:
+        raise ValueError("仅吃了或跳过可按菜位结算")
+    with connection_scope() as db:
+        row = db.execute("SELECT menu_json FROM menu_history WHERE id=? AND user_id=?",
+                         (history_id, user_id)).fetchone()
+        if row is None:
+            raise ValueError("推荐记录不存在")
+        try:
+            days = json.loads(row["menu_json"])["menu"]
+            day = next(d for d in days if d.get("day") == day_index)
+            part = day["meals"][meal_type]["parts"][part_type]
+            if not isinstance(part, dict) or part.get("name", "").strip() != name.strip():
+                raise ValueError("菜位与菜名不匹配")
+        except (KeyError, TypeError, StopIteration, AttributeError):
+            raise ValueError("推荐菜位不存在") from None
+        cursor = db.execute(
+            """INSERT OR IGNORE INTO recipe_feedback
+               (user_id,recipe_name,feedback_type,created_at,history_id,day_index,meal_type,part_type)
+               VALUES(?,?,?,?,?,?,?,?)""",
+            (user_id, name.strip(), verdict, utc_now(), history_id, day_index, meal_type, part_type),
+        )
+        return cursor.rowcount == 1
+
+
 def recently_eaten_recipes(user_id: int, days: int = 7) -> List[str]:
     days = min(30, max(1, int(days)))
     cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
@@ -479,10 +514,10 @@ def menu_adoption_stats(user_id: Optional[int] = None, days: int = 30) -> Dict[s
     params = (user_id, cutoff.isoformat()) if user_id is not None else (cutoff.isoformat(),)
     with connection_scope() as db:
         histories = db.execute(
-            f"SELECT user_id,menu_json,created_at FROM menu_history{where}", params
+            f"SELECT id,user_id,menu_json,created_at FROM menu_history{where}", params
         ).fetchall()
         feedback = db.execute(
-            f"SELECT user_id,recipe_name,feedback_type,created_at FROM recipe_feedback{where} "
+            f"SELECT user_id,recipe_name,feedback_type,created_at,history_id,day_index,meal_type,part_type FROM recipe_feedback{where} "
             "AND feedback_type IN ('ate','skipped') ORDER BY created_at,id", params
         ).fetchall()
 
@@ -499,14 +534,16 @@ def menu_adoption_stats(user_id: Optional[int] = None, days: int = 30) -> Dict[s
             meals = day.get("meals", {}) if isinstance(day, dict) else {}
             if not isinstance(meals, dict):
                 continue
-            for mealset in meals.values():
+            for meal_type, mealset in meals.items():
                 parts = mealset.get("parts", {}) if isinstance(mealset, dict) else {}
                 if not isinstance(parts, dict):
                     continue
-                for part in parts.values():
+                for part_type, part in parts.items():
                     name = part.get("name") if isinstance(part, dict) else None
                     if isinstance(name, str) and name.strip():
                         recommendations.append({
+                            "history_id": history["id"], "day_index": day.get("day"),
+                            "meal_type": meal_type, "part_type": part_type,
                             "user_id": history["user_id"],
                             "name": name.strip(),
                             "created_at": history["created_at"],
@@ -521,6 +558,9 @@ def menu_adoption_stats(user_id: Optional[int] = None, days: int = 30) -> Dict[s
             item for item in recommendations
             if item["pending"] and item["user_id"] == event["user_id"]
             and item["name"] == name and item["created_at"] <= event["created_at"]
+            and (event["history_id"] is None or (
+                item["history_id"] == event["history_id"] and item["day_index"] == event["day_index"]
+                and item["meal_type"] == event["meal_type"] and item["part_type"] == event["part_type"]))
         ]
         if not matches:
             continue

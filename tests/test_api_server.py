@@ -51,6 +51,23 @@ def test_recipe_shopping_supports_exact_and_fuzzy_names():
     assert fuzzy_result["missing"] == []
 
 
+def test_position_feedback_requires_owned_matching_menu(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    with TestClient(api_server.app) as client:
+        client.post("/api/auth/register", json={"email": "position@example.test", "password": "synthetic-password"})
+        user = client.get("/api/auth/me").json()["user"]
+        history = database.add_menu_history(user["id"], "菜单", {"menu": [{"day": 1, "meals": {
+            "dinner": {"parts": {"main": {"name": "清蒸鱼"}}}
+        }}]})
+        payload = {"recipe_name": "清蒸鱼", "feedback_type": "ate", "history_id": history,
+                   "day_index": 1, "meal_type": "dinner", "part_type": "main"}
+        assert client.post("/api/recipes/feedback", json=payload).status_code == 200
+        assert client.post("/api/recipes/feedback", json=payload).status_code == 200
+        assert database.menu_adoption_stats(user["id"])["adopted"] == 1
+        client.post("/api/auth/register", json={"email": "other-position@example.test", "password": "synthetic-password"})
+        assert client.post("/api/recipes/feedback", json=payload).status_code == 422
+
+
 def test_custom_recipe_is_saved_and_available_for_shopping(tmp_path, monkeypatch):
     _isolate_outputs(tmp_path, monkeypatch)
 

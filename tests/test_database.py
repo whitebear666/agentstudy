@@ -234,6 +234,28 @@ def test_menu_adoption_stats_matches_feedback_to_recommendations_and_aggregates_
     }
 
 
+def test_position_feedback_is_scoped_and_idempotent(tmp_path, monkeypatch):
+    import pytest
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "meal.db")
+    database.initialize_database()
+    owner = database.create_user("owner@example.test", "hash")["id"]
+    other = database.create_user("other@example.test", "hash")["id"]
+    menu = {"menu": [{"day": 1, "meals": {
+        "lunch": {"parts": {"main": {"name": "清蒸鱼"}}},
+        "dinner": {"parts": {"main": {"name": "清蒸鱼"}}},
+    }}]}
+    history = database.add_menu_history(owner, "菜单", menu)
+    assert database.add_position_feedback(owner, "清蒸鱼", "ate", history, 1, "dinner", "main")
+    assert not database.add_position_feedback(owner, "清蒸鱼", "ate", history, 1, "dinner", "main")
+    with pytest.raises(ValueError):
+        database.add_position_feedback(other, "清蒸鱼", "ate", history, 1, "lunch", "main")
+    with pytest.raises(ValueError):
+        database.add_position_feedback(owner, "错菜", "ate", history, 1, "lunch", "main")
+    stats = database.menu_adoption_stats(owner)
+    assert stats["recommendations"] == 2 and stats["adopted"] == 1
+
+
 def test_stats_command_prints_adoption_rate_without_personal_details(tmp_path, monkeypatch, capsys):
     import scripts.stats as stats_script
 

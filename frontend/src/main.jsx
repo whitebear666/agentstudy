@@ -764,7 +764,7 @@ function MenuEditor({ menu, onInspect, onReplace, onRemove, onRerollMeal, onRero
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u5feb\u624b")}><RefreshCw size={15} /> {T.replaceFast}</button>
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u7d20\u83dc")}><RefreshCw size={15} /> {T.replaceVeg}</button>
                           <button disabled={isFixed} onClick={() => onReplace(day.day, mealType, partType, "\u9ad8\u86cb\u767d \u8089")}><RefreshCw size={15} /> {T.replaceProtein}</button>
-                          <button onClick={() => onMarkEaten(dish.name)}><ListChecks size={15} /> {T.markEaten}</button>
+                          <button onClick={() => onMarkEaten(dish.name, { day_index: day.day, meal_type: mealType, part_type: partType })}><ListChecks size={15} /> {T.markEaten}</button>
                           <button onClick={() => onFeedbackAvoid(dish.name)}><Ban size={15} /> {T.tooTrouble}</button>
                           <button disabled={isFixed} onClick={() => onRemove(day.day, mealType, partType)}><Trash2 size={15} /> {T.remove}</button>
                         </div>
@@ -1883,6 +1883,7 @@ function App() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [artifacts, setArtifacts] = useState({});
+  const [recommendationId, setRecommendationId] = useState(null);
   const [recipes, setRecipes] = useState([]);
   const [selectedNames, setSelectedNames] = useState([]);
   const [selectedShopping, setSelectedShopping] = useState({});
@@ -1922,6 +1923,7 @@ function App() {
     setInput("");
     setLoading(false);
     setArtifacts({});
+    setRecommendationId(null);
     setRecipes([]);
     setSelectedNames([]);
     setSelectedShopping({});
@@ -2125,6 +2127,7 @@ function App() {
   }
 
   function restoreMenuHistory(item) {
+    setRecommendationId(/^server-\d+$/.test(item.id) ? Number(item.id.slice(7)) : null);
     setArtifacts(item.artifacts || {});
     setPantryItems(item.artifacts?.pantry || pantryItems);
     setCheckedShoppingItems([]);
@@ -2160,13 +2163,14 @@ function App() {
     setActiveView("plan");
   }
 
-  function markEaten(name) {
+  function markEaten(name, position = null) {
     setRecentEaten((prev) => [name, ...prev.filter((item) => item !== name)].slice(0, 30));
     setNotice({ type: "success", message: `\u5df2\u8bb0\u5f55\u300c${name}\u300d\uff0c\u4e0b\u6b21\u4f1a\u51cf\u5c11\u91cd\u590d\u63a8\u8350\u3002` });
     apiFetch(`${API_BASE}/api/recipes/feedback`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ recipe_name: name, feedback_type: "ate" }),
+      body: JSON.stringify({ recipe_name: name, feedback_type: "ate",
+        ...(recommendationId && position ? { history_id: recommendationId, ...position } : {}) }),
     }).then((response) => {
       if (!response.ok) throw new Error("feedback sync failed");
     }).catch(() => {
@@ -2319,6 +2323,7 @@ function App() {
         body: JSON.stringify(payload),
       });
       const data = await readJsonResponse(res);
+      setRecommendationId(data.history_id || null);
       setArtifacts(data.artifacts || {});
       setRecipes(data.recipes || recipes);
       setPantryItems(data.artifacts?.pantry || pantryItems);
@@ -2343,6 +2348,7 @@ function App() {
         body: JSON.stringify({ day, meal_type: mealType, part_type: partType, constraint }),
       });
       const data = await readJsonResponse(res);
+      setRecommendationId(null);
       setArtifacts(data.artifacts || {});
       setRecipes(data.recipes || recipes);
       setPantryItems(data.artifacts?.pantry || pantryItems);
@@ -2363,6 +2369,7 @@ function App() {
         body: JSON.stringify({ day, meal_type: mealType, part_type: partType }),
       });
       const data = await readJsonResponse(res);
+      setRecommendationId(null);
       setArtifacts(data.artifacts || {});
       setRecipes(data.recipes || recipes);
       setPantryItems(data.artifacts?.pantry || pantryItems);
@@ -2383,6 +2390,7 @@ function App() {
         body: JSON.stringify({ day, meal_type: mealType, fixed_keys: fixedDishKeys }),
       });
       const data = await readJsonResponse(res);
+      setRecommendationId(null);
       setArtifacts(data.artifacts || {});
       setRecipes(data.recipes || recipes);
       setPantryItems(data.artifacts?.pantry || pantryItems);
@@ -2403,6 +2411,7 @@ function App() {
         body: JSON.stringify({ day, fixed_keys: fixedDishKeys }),
       });
       const data = await readJsonResponse(res);
+      setRecommendationId(null);
       setArtifacts(data.artifacts || {});
       setRecipes(data.recipes || recipes);
       setPantryItems(data.artifacts?.pantry || pantryItems);
