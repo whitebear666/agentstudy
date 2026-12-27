@@ -1861,6 +1861,7 @@ function App() {
   const [pantryForm, setPantryForm] = useState({ name: "", quantity: 1, unit: "\u4efd", category: "\u5176\u4ed6", expiry_date: "" });
   const [customRecipeForm, setCustomRecipeForm] = useState({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2, base_servings: "" });
   const [notice, setNotice] = useState(null);
+  const [consumeDraft, setConsumeDraft] = useState(null);
   const [detailItem, setDetailItem] = useState(null);
   const [cookingRecipe, setCookingRecipe] = useState(null);
   const [cookingStepIndex, setCookingStepIndex] = useState(0);
@@ -2204,12 +2205,23 @@ function App() {
     }
   }
 
-  async function consumeMeal(meal) {
+  function consumeMeal(meal) {
     const ingredients = mealIngredients(meal);
-    const dishNames = Object.values(meal?.parts || {}).filter(Boolean).map((dish) => dish.name);
-    dishNames.forEach(markEaten);
     if (!ingredients.length) {
       setNotice({ type: "error", message: "\u8fd9\u9910\u6ca1\u6709\u53ef\u6263\u51cf\u7684\u98df\u6750\u3002" });
+      return;
+    }
+    const rows = pantryItems.filter((item) => ingredients.includes(item.name))
+      .map((item) => ({ name: item.name, unit: item.unit, available: item.quantity, quantity: "" }));
+    setConsumeDraft({ meal, rows });
+  }
+
+  async function confirmConsume() {
+    if (!consumeDraft) return;
+    const ingredients = consumeDraft.rows.filter((row) => Number(row.quantity) > 0)
+      .map((row) => ({ name: row.name, unit: row.unit, quantity: Number(row.quantity) }));
+    if (ingredients.some((row) => row.quantity > consumeDraft.rows.find((item) => item.name === row.name).available)) {
+      setNotice({ type: "error", message: "消耗量不能超过当前库存。" });
       return;
     }
     try {
@@ -2222,6 +2234,8 @@ function App() {
       setPantryItems(data.items || []);
       setArtifacts(data.artifacts || artifacts);
       const consumed = data.consumed || [];
+      Object.values(consumeDraft.meal?.parts || {}).filter(Boolean).forEach((dish) => markEaten(dish.name));
+      setConsumeDraft(null);
       setNotice({
         type: "success",
         message: consumed.length ? `${T.consumeDone}\uff1a${consumed.join("\u3001")}` : "\u5df2\u8bb0\u5f55\u8fd9\u9910\uff0c\u5e93\u5b58\u4e2d\u6ca1\u6709\u627e\u5230\u5339\u914d\u98df\u6750\u3002",
@@ -2429,6 +2443,24 @@ function App() {
 
   return (
     <main className="app-shell">
+      {consumeDraft && (
+        <dialog open className="consume-dialog" aria-label="确认本餐库存消耗">
+          <h2>确认本餐库存消耗</h2>
+          <p>填写实际使用量，留空的食材不会扣减。</p>
+          {consumeDraft.rows.length === 0 && <p>没有找到同名库存，可直接记录这餐。</p>}
+          {consumeDraft.rows.map((row, index) => (
+            <label className="consume-row" key={row.name}>
+              <span>{row.name}（库存 {row.available}{row.unit}）</span>
+              <input type="number" min="0" max={row.available} step="any" value={row.quantity}
+                onChange={(e) => setConsumeDraft((draft) => ({ ...draft, rows: draft.rows.map((item, i) => i === index ? { ...item, quantity: e.target.value } : item) }))} />
+            </label>
+          ))}
+          <div className="consume-actions">
+            <button onClick={() => setConsumeDraft(null)}>取消</button>
+            <button className="primary-action" onClick={confirmConsume}>确认记录</button>
+          </div>
+        </dialog>
+      )}
       <header className="topbar">
         <div>
           <p className="eyebrow">本地智能菜单助手</p>

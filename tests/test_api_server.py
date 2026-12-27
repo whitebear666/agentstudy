@@ -416,13 +416,29 @@ def test_pantry_consume_reduces_and_removes_items(tmp_path, monkeypatch):
         )
     )
 
-    first = api_server.pantry_consume(api_server.PantryConsumeRequest(ingredients=["鸡蛋"]))
+    first = api_server.pantry_consume(api_server.PantryConsumeRequest(
+        ingredients=[{"name": "鸡蛋", "quantity": 1, "unit": "个"}]))
     egg = next(item for item in first["items"] if item["name"] == "鸡蛋")
     assert egg["quantity"] == 1
     assert first["consumed"] == ["鸡蛋"]
 
-    second = api_server.pantry_consume(api_server.PantryConsumeRequest(ingredients=["鸡蛋"]))
+    second = api_server.pantry_consume(api_server.PantryConsumeRequest(
+        ingredients=[{"name": "鸡蛋", "quantity": 1, "unit": "个"}]))
     assert all(item["name"] != "鸡蛋" for item in second["items"])
+
+
+def test_pantry_consume_rejects_mismatched_units_and_excess(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    api_server.pantry_add(api_server.PantryItemRequest(name="鸡肉", quantity=500, unit="g"))
+    result = api_server.pantry_consume(api_server.PantryConsumeRequest(ingredients=[
+        {"name": "鸡肉", "quantity": 1, "unit": "斤"},
+        {"name": "鸡肉", "quantity": 600, "unit": "g"},
+    ]))
+    assert result["consumed"] == []
+    assert result["items"][0]["quantity"] == 500
+    result = api_server.pantry_consume(api_server.PantryConsumeRequest(
+        ingredients=[{"name": "鸡肉", "quantity": 125.5, "unit": "g"}]))
+    assert result["items"][0]["quantity"] == 374.5
 
 
 def test_artifacts_include_expiring_pantry_items(tmp_path, monkeypatch):

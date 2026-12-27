@@ -262,8 +262,14 @@ class PantryDeleteRequest(BaseModel):
     name: str
 
 
+class PantryConsumption(BaseModel):
+    name: str = Field(min_length=1)
+    quantity: float = Field(gt=0, allow_inf_nan=False)
+    unit: str = Field(min_length=1)
+
+
 class PantryConsumeRequest(BaseModel):
-    ingredients: List[str] = []
+    ingredients: List[PantryConsumption]
 
 
 def _read_text(path: Path) -> Optional[str]:
@@ -1041,5 +1047,5 @@ def pantry_delete(req: PantryDeleteRequest) -> Dict[str, Any]:
 
 @app.post("/api/pantry/consume")
 def pantry_consume(req: PantryConsumeRequest) -> Dict[str, Any]:
-    consumed = database.consume_pantry_items(req.ingredients, _active_user_id.get())
+    consumed = database.consume_pantry_items([item.model_dump() for item in req.ingredients], _active_user_id.get())
     return {"consumed": consumed, "items": _pantry_items(), "artifacts": _artifacts()}

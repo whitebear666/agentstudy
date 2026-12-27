@@ -1115,6 +1115,34 @@ select {
   resize: vertical;
 }
 
+.consume-dialog {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(440px, calc(100% - 32px));
+  max-height: 80vh;
+  overflow: auto;
+  z-index: 20;
+  border: 1px solid #d8dee5;
+  border-radius: 8px;
+  padding: 20px;
+  background: white;
+  color: #17212f;
+  box-shadow: 0 12px 48px #17212f30;
+}
+
+.consume-row, .consume-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.consume-row input {
+  width: 90px;
+}
+
 .selected-tags {
   margin: 12px 0 4px;
 }

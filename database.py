@@ -245,19 +245,27 @@ def delete_pantry_item(name: str, user_id: Optional[int] = None) -> None:
         db.execute("DELETE FROM pantry_items WHERE user_id IS ? AND name = ?", (user_id, name))
 
 
-def consume_pantry_items(ingredients: List[str], user_id: Optional[int] = None) -> List[str]:
+def consume_pantry_items(ingredients: List[Dict[str, Any]], user_id: Optional[int] = None) -> List[str]:
+    """按用户确认的库存单位扣减；不使用模糊匹配或固定扣一。"""
     consumed: List[str] = []
     with connection_scope() as db:
-        rows = db.execute("SELECT * FROM pantry_items WHERE user_id IS ?", (user_id,)).fetchall()
         for ingredient in ingredients:
-            target = str(ingredient).strip()
-            match = next((row for row in rows if row["name"] == target or row["name"] in target or target in row["name"]), None)
-            if not match:
+            target = str(ingredient.get("name", "")).strip()
+            unit = str(ingredient.get("unit", "")).strip()
+            try:
+                amount = float(ingredient.get("quantity", 0))
+            except (TypeError, ValueError):
                 continue
-            if match["quantity"] <= 1:
+            if not 0 < amount < float("inf"):
+                continue
+            match = db.execute("SELECT * FROM pantry_items WHERE user_id IS ? AND name = ? AND unit = ?",
+                               (user_id, target, unit)).fetchone()
+            if not match or amount > match["quantity"]:
+                continue
+            if amount == match["quantity"]:
                 db.execute("DELETE FROM pantry_items WHERE id = ?", (match["id"],))
             else:
-                db.execute("UPDATE pantry_items SET quantity = quantity - 1 WHERE id = ?", (match["id"],))
+                db.execute("UPDATE pantry_items SET quantity = quantity - ? WHERE id = ?", (amount, match["id"]))
             consumed.append(match["name"])
     return consumed
 
