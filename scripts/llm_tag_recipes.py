@@ -111,7 +111,8 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
                     or item.get("quality_input_sha256") != label_input_digest(recipes[int(index)])):
                 raise ValueError("检查点记录无效")
             tags = _validate_tags(item.get("quality_tags"))
-            completed[index] = {**recipes[int(index)], "quality_tags": tags, "quality_tag_status": "model"}
+            completed[index] = {**recipes[int(index)], "quality_tags": tags, "quality_tag_status": "model",
+                                "quality_input_sha256": label_input_digest(recipes[int(index)])}
     attempted = 0
     priority = set(priority_names)
     names = [recipe.get("name") for recipe in recipes]

@@ -5,6 +5,7 @@ from urllib.error import HTTPError
 from llm_qwen import QwenAPIError
 
 from scripts.llm_tag_recipes import tag_with_checkpoint
+from skills.recipe_quality import clean_recipe_object
 
 
 class Client:
@@ -60,6 +61,7 @@ def test_resume_reuses_success_and_retries_failed_record(tmp_path):
     result, attempted, completed = tag_with_checkpoint(recipes, second, checkpoint, resume=True)
     assert (attempted, completed, second.calls) == (2, 3, 2)
     assert all(r["quality_tag_status"] == "model" for r in result)
+    assert clean_recipe_object(result[0])["tags"]["quality_source"] == "model"
     with pytest.raises(ValueError, match="不匹配"):
         tag_with_checkpoint(recipes[:-1], second, checkpoint, resume=True)
     with pytest.raises(FileExistsError):

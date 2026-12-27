@@ -14,6 +14,14 @@
 
 现有 50 条记录的食材和步骤见 [抽检证据](tag_audit_evidence.md)，与 CSV 按菜名对应。重新生成时运行 `python scripts/tag_audit_evidence.py --output <新文件路径>`；脚本拒绝覆盖已有文件，遇到重名会提示人工定位。
 
+历史模型试跑检查点可先只读核对：
+
+```powershell
+.venv\Scripts\python.exe -X utf8 scripts\migrate_verified_labels.py --historical-ref '402e2b2^' --current data/recipes_tagged.json --checkpoint data/recipes_quality_bailian_pilot.json.checkpoint.json
+```
+
+在当前版本中，136 条历史记录仅有 38 条的菜名、食材和步骤完全一致；其余 98 条不可复用。可加 `--output <新文件路径>` 导出已核实的子集，不会覆盖已有文件，也不会自动切换运行数据。此核对仅验证输入及标注规范一致，不证明标签正确或替代人工抽检。全量标注仍需对当前输入单独执行。
+
 另有 [公开来源技术复核](TECHNICAL_TAG_REVIEW.md) 和 [技术建议](technical_tag_review.csv)，用于辅助判断，不是人工签收。运行 `python -m scripts.check_technical_review` 可检查样本与来源索引并汇总建议差异；同源镜像不算独立证据。请结合本地原始步骤核对变体，不要直接将建议复制为人工真值。
 
 打开 `docs/label_audit.md` 或 `eval/tag_audit.csv`。CSV 固定种子抽取 50 条；自动标签仅供对照，不要复制进人工栏。
