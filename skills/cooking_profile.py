@@ -217,53 +217,57 @@ def _active_minutes(meal: Meal) -> int:
 
 
 def mealset_total_time(mealset: MealSet) -> int:
-    meals = iter_mealset_meals(mealset)
-    if not meals:
-        return 0
-    times = [meal.meta.cook_time_minutes or 25 for meal in meals]
-    if len(times) == 1:
-        return times[0]
-    longest = max(meals, key=lambda meal: meal.meta.cook_time_minutes or 25)
-    remaining_active = sum(_active_minutes(meal) for meal in meals if meal is not longest)
-    overlap_ratio = 0.55 if _is_waiting_friendly(longest) else 0.35
-    extra = int(round(remaining_active * (1 - overlap_ratio)))
-    return max(times) + min(25, max(5, extra))
+    return _schedule_mealset(mealset)[1]
 
 
 def build_mealset_timeline(mealset: MealSet) -> List[CookingTimelineItem]:
-    meals = sorted(
-        iter_mealset_meals(mealset),
-        key=lambda meal: meal.meta.cook_time_minutes or 25,
-        reverse=True,
-    )
-    if not meals:
-        return []
+    return _schedule_mealset(mealset)[0]
 
-    total = mealset_total_time(mealset)
-    longest = meals[0]
+
+def _wait_minutes(step: str) -> int:
+    if not any(word in step for word in ("静置", "浸泡", "腌制", "焖", "炖", "烤", "蒸", "煮", "等候")):
+        return 0
+    # 混合步骤和需要翻动的步骤不假定可离开灶台。
+    if any(word in step for word in ("翻炒", "搅拌", "不断", "期间", "每隔", "切", "洗")):
+        return 0
+    return min(360, extract_cook_time_minutes(step) or 0)
+
+
+def _schedule_mealset(mealset: MealSet) -> tuple[List[CookingTimelineItem], int]:
+    meals = sorted(iter_mealset_meals(mealset), key=lambda m: m.meta.cook_time_minutes or 25, reverse=True)
+    tasks = []
+    for meal in meals:
+        steps = [step.strip() for step in meal.steps if step.strip()]
+        if not steps:
+            continue
+        waits = [_wait_minutes(step) for step in steps]
+        estimate = meal.meta.cook_time_minutes or 25
+        active = max(len(steps), estimate - sum(waits))
+        durations = [active // len(steps) + int(i < active % len(steps)) for i in range(len(steps))]
+        tasks.append({"meal": meal, "steps": steps, "waits": waits, "durations": durations,
+                      "index": 0, "ready": 0})
+
     items: List[CookingTimelineItem] = []
-    prep_verbs = ("洗", "切", "剁", "切块", "切片", "切丝", "去皮", "打散", "腌", "浸泡", "淘洗", "备好")
-
-    # Recipe steps are used as the source of actions; coarse durations are estimated
-    # because the open recipe collection rarely stores per-step timing.
-    for meal_index, meal in enumerate(meals):
-        valid_steps = [step.strip() for step in meal.steps if step.strip()]
-        prep = [step for step in valid_steps if any(verb in step for verb in prep_verbs)]
-        cook = [step for step in valid_steps if step not in prep]
-        prep_offset = 0 if meal is longest else (5 if _is_waiting_friendly(longest) else min(8, meal_index * 3))
-        prep_title = "备菜：" if meal is longest or not _is_waiting_friendly(longest) else "等待时间备菜："
-        for index, step in enumerate(prep[:3]):
-            items.append(CookingTimelineItem(prep_offset + index * 2, f"{prep_title}{meal.name}", step))
-
-        start = 4 if _is_waiting_friendly(meal) else max(8, total - (meal.meta.cook_time_minutes or 25))
-        if meal is longest:
-            start = max(0, start)
-        for index, step in enumerate(cook[:4]):
-            offset = min(max(0, total - 2), start + index * max(2, _active_minutes(meal) // max(2, len(cook[:4]))))
-            items.append(CookingTimelineItem(offset, f"烹饪：{meal.name}", step))
-
-    items.append(CookingTimelineItem(max(0, total - 3), "收尾：所有菜品", "检查熟度，统一调味并装盘；确认主食和汤品已完成。"))
-    return sorted(items, key=lambda item: item.offset_minutes)
+    clock = 0
+    while any(task["index"] < len(task["steps"]) for task in tasks):
+        pending = [task for task in tasks if task["index"] < len(task["steps"])]
+        task = min(pending, key=lambda t: t["ready"])
+        clock = max(clock, task["ready"])
+        i = task["index"]
+        step = task["steps"][i]
+        prep = any(word in step for word in ("洗", "切", "剁", "去皮", "打散", "备好")) and not any(
+            word in step for word in ("下锅", "炒", "煮", "蒸", "炸", "烤"))
+        title = "备菜" if prep else "烹饪"
+        if any(t["ready"] > clock for t in tasks):
+            title = "等待时间备菜" if prep else "等待时间烹饪"
+        items.append(CookingTimelineItem(clock, f"{title}：{task['meal'].name}", step))
+        clock += task["durations"][i]
+        task["ready"] = clock + task["waits"][i]
+        task["index"] += 1
+    finish = max([clock, *(task["ready"] for task in tasks)])
+    if items:
+        items.append(CookingTimelineItem(finish, "收尾：所有菜品", "检查熟度，调味并装盘。"))
+    return items, finish
 
 
 def stars(value: Optional[int]) -> str:
