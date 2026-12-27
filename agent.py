@@ -693,17 +693,24 @@ class GroceryMealAgent:
         dinner_shape = self._meal_shape(prefs, "dinner")
 
         for i in range(prefs.days):
+            def day_candidates(pool, kind):
+                names = (candidate_rankings or {}).get(f"{i + 1}:{kind}", [])
+                if not names:
+                    return pool
+                rank = {name: index for index, name in enumerate(names)}
+                return sorted(pool, key=lambda candidate: rank.get(candidate.meal.name, len(rank)))
+
             # 早餐：一般也给主食；汤可选（粥/汤本身也会被 classifier 当 soup/staple）
             breakfast = self.composer.compose_mealset(
                 prefs=prefs,
-                candidates=bf_candidates,
+                candidates=day_candidates(bf_candidates, "breakfast"),
                 used_names=used_names,
                 **breakfast_shape,
             )
 
             lunch = self.composer.compose_mealset(
                 prefs=prefs,
-                candidates=lunch_candidates,
+                candidates=day_candidates(lunch_candidates, "lunch"),
                 used_names=used_names,
                 **lunch_shape,
             )
@@ -712,6 +719,7 @@ class GroceryMealAgent:
             dinner_pool_for_day = self._dinner_candidates_for_date(
                 dinner_date, weekday_dinner_candidates, dinner_candidates
             )
+            dinner_pool_for_day = day_candidates(dinner_pool_for_day, "dinner")
             dinner = self._compose_dinner(prefs, dinner_pool_for_day, used_names, dinner_shape,
                                           dinner_date.weekday() < 5)
 

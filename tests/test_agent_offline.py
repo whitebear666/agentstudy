@@ -52,6 +52,25 @@ def test_ai_candidate_rankings_only_reorder_existing_local_candidates():
     assert [meal.name for meal in ranked] == ["家常豆腐", "西红柿炒蛋"]
 
 
+def test_daily_rankings_are_applied_to_matching_meal_only():
+    planner = GroceryMealAgent(seed=42, planning_start=date(2026, 12, 26))
+    captured = []
+    original = planner.composer.compose_mealset
+
+    def compose(**kwargs):
+        captured.append([c.meal.name for c in kwargs["candidates"]])
+        return original(**kwargs)
+
+    planner.composer.compose_mealset = compose
+    planner.plan(UserPrefs(days=2), pantry_data={})
+    baseline = list(captured)
+    target = baseline[4][-1]
+    captured.clear()
+    planner.plan(UserPrefs(days=2), pantry_data={}, candidate_rankings={"2:lunch": [target]})
+    assert captured[4][0] == target
+    assert captured[1] == baseline[1]
+
+
 def test_recently_eaten_dishes_are_excluded_when_an_alternative_exists():
     planner = object.__new__(GroceryMealAgent)
     eaten = Meal("清蒸鱼", {}, [])

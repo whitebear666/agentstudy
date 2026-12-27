@@ -118,7 +118,9 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         "按餐次提出菜单候选方案。先调用 search_recipes 一次，limit=10，不设筛选，"
         "可将同一菜名用于多个餐次；若确有必要再搜索一次。最终必须只返回 JSON："
         "{\"rankings\":{\"breakfast\":[菜名],\"lunch\":[菜名],\"dinner\":[菜名]}}。"
-        "每餐列表先列拟选菜品，再列备选，结合荤素分类和数量约束安排主菜、配菜及主食；"
+        "可另返回 days 对象，键为从1开始的日期序号，值含 breakfast/lunch/dinner 菜名数组，"
+        "例如 {\"days\":{\"1\":{\"dinner\":[菜名]}}}；每餐先列拟选，再列备选。"
+        "结合荤素分类和数量约束安排主菜、配菜及主食；"
         "列表按推荐优先级排列，只能使用工具实际返回的菜名，不得编造。"
         "如需要可调用 get_weather 读取本次天气；模拟天气不能视为实时天气。"
         "每次搜索 limit 不超过10；最多每类10个，优先符合当前状态与时间；最终本地规则还会检查忌口、餐次和菜单结构。"
@@ -164,6 +166,19 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         rankings[meal_type] = list(dict.fromkeys(
             name for name in values[:20] if isinstance(name, str) and name in allowed_names
         ))
+    days = response.get("days", {})
+    if isinstance(days, dict):
+        for day in range(1, min(14, int(prefs.days)) + 1):
+            proposed = days.get(str(day), {})
+            if not isinstance(proposed, dict):
+                continue
+            for kind in ("breakfast", "lunch", "dinner"):
+                values = proposed.get(kind)
+                if isinstance(values, list):
+                    names = list(dict.fromkeys(name for name in values[:20]
+                                               if isinstance(name, str) and name in allowed_names))
+                    if names:
+                        rankings[f"{day}:{kind}"] = names
     if not any(rankings.values()):
         raise MenuProposalError("ValueError", result.trace)
     return rankings, result.trace
