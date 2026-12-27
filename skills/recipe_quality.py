@@ -136,6 +136,28 @@ def _ensure_list(value: Any) -> List[str]:
     return []
 
 
+def infer_spice(name: str, ingredients: Dict[str, str], steps: List[str], previous=None) -> str:
+    """区分烹饪方式、胡椒与辣椒；无法确定的椒种不推断辣度。"""
+    text = " ".join([name, *ingredients.keys(), *steps])
+    if any(word in text for word in ("麻辣", "香辣", "重辣", "变态辣")):
+        return "hot"
+    if any(word in text for word in ("微辣", "少辣")):
+        return "mild"
+    if previous == "hot":
+        return "hot"
+    if any(word in text for word in ("辣椒", "辣酱", "辣油", "辣子", "剁椒", "泡椒", "小米椒", "豆瓣酱")):
+        return "medium"
+    if any(word in name for word in ("水煮肉", "水煮鱼", "水煮牛")):
+        return "medium"
+    if any(word in name for word in ("青椒", "菜椒", "彩椒", "甜椒")):
+        return "unknown"
+    if any(word in name for word in ("水煮蛋", "水煮玉米", "椒盐", "黑椒", "黑胡椒", "白胡椒")):
+        return "none"
+    if any(word in name for word in ("清蒸", "白灼", "清炖", "清炒", "清淡")):
+        return "none"
+    return previous if previous in {"none", "mild", "medium", "hot"} else "unknown"
+
+
 def infer_quality_tags(name: str, ingredients: Dict[str, str], steps: List[str], tags: Optional[dict] = None) -> dict:
     tags = dict(tags or {})
     text = " ".join([name, *ingredients.keys(), *steps])
@@ -159,12 +181,7 @@ def infer_quality_tags(name: str, ingredients: Dict[str, str], steps: List[str],
     styles.add("家常")
     tags["style"] = sorted(styles)
 
-    if any(keyword in text for keyword in ("麻辣", "香辣", "辣椒", "干锅", "水煮")):
-        tags["spicy"] = tags.get("spicy") if tags.get("spicy") in {"hot", "medium"} else "medium"
-    elif any(keyword in text for keyword in ("清蒸", "白灼", "清淡")):
-        tags["spicy"] = "none"
-    else:
-        tags.setdefault("spicy", "unknown")
+    tags["spicy"] = infer_spice(name, ingredients, steps, tags.get("spicy"))
 
     tags["is_soup"] = bool(tags.get("is_soup")) or any(keyword in name for keyword in ("汤", "羹", "粥"))
     tags["protein_level"] = "high" if any(keyword in text for keyword in PROTEIN_KEYWORDS) else "normal"
