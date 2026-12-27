@@ -10,7 +10,7 @@ def test_ranking_search_returns_only_visible_names_and_time():
     registry = MenuRankingRegistry(user_id=None, recipes=agent.recipe_db)
     result = registry.call("search_recipes", {"limit": 6})
     assert 0 < len(result) <= 6
-    assert all(set(item) == {"name", "cook_time_minutes"} for item in result)
+    assert all(set(item) == {"name", "cook_time_minutes", "is_protein", "is_veg", "is_staple", "is_soup"} for item in result)
     assert registry.searched_recipe_names == {item["name"] for item in result}
 
 

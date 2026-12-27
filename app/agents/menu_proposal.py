@@ -7,6 +7,7 @@ from typing import Any, Dict, List, Tuple
 
 from app.agent.loop import AgentToolLoop
 from app.agent.tools import AgentToolRegistry
+from skills.meal_classifier import MealClassifierSkill
 
 
 class MenuProposalError(ValueError):
@@ -17,7 +18,7 @@ class MenuProposalError(ValueError):
 
 
 class MenuRankingRegistry(AgentToolRegistry):
-    """排序只需要公开菜名和时长，避免把完整食材反复送入模型。"""
+    """排序只返回公开菜名、时长和分类，不发送完整食材。"""
 
     def call(self, name, arguments):
         previously_seen = set(self.searched_recipe_names)
@@ -30,7 +31,16 @@ class MenuRankingRegistry(AgentToolRegistry):
                 result = list({item["name"]: item for item in [*breakfast, *dinner]}.values())[:limit]
             result = result[:10]
             self.searched_recipe_names = previously_seen | {item["name"] for item in result}
-            return [{key: item.get(key) for key in ("name", "cook_time_minutes")} for item in result]
+            meals = {meal.name: meal for meal in self.recipes}
+            classifier = MealClassifierSkill()
+            summaries = []
+            for item in result:
+                meal = meals[item["name"]]
+                features = classifier.classify(meal.name, meal.ingredients, meal.tags)
+                summaries.append({"name": meal.name, "cook_time_minutes": item.get("cook_time_minutes"),
+                                  "is_protein": features.is_protein, "is_veg": features.is_veg,
+                                  "is_staple": features.is_staple, "is_soup": features.is_soup})
+            return summaries
         return result
 
 
@@ -71,6 +81,10 @@ def safe_preference_context(prefs: Any) -> Dict[str, Any]:
               "dinner_style": styles, "health_goal": goals}
     context = {key: value for key, allowed in fields.items()
                if isinstance(value := getattr(prefs, key, None), str) and value in allowed}
+    for key in ("dish_count", "meat_count", "vegetable_count"):
+        value = getattr(prefs, key, None)
+        if type(value) is int and 0 <= value <= 6:
+            context[key] = value
     context["today_status"] = safe_today_status(prefs.today_status)
     return context
 
@@ -101,9 +115,10 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         # Do not send raw validation errors: they can contain private recipe text.
         context["previous_validation"] = safe_validation_feedback(validation_feedback, prefs)
     task = (
-        "为菜单候选菜谱排序。先调用 search_recipes 一次，limit=10，不设筛选，"
+        "按餐次提出菜单候选方案。先调用 search_recipes 一次，limit=10，不设筛选，"
         "可将同一菜名用于多个餐次；若确有必要再搜索一次。最终必须只返回 JSON："
         "{\"rankings\":{\"breakfast\":[菜名],\"lunch\":[菜名],\"dinner\":[菜名]}}。"
+        "每餐列表先列拟选菜品，再列备选，结合荤素分类和数量约束安排主菜、配菜及主食；"
         "列表按推荐优先级排列，只能使用工具实际返回的菜名，不得编造。"
         "如需要可调用 get_weather 读取本次天气；模拟天气不能视为实时天气。"
         "每次搜索 limit 不超过10；最多每类10个，优先符合当前状态与时间；最终本地规则还会检查忌口、餐次和菜单结构。"

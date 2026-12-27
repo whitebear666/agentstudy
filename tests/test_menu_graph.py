@@ -19,9 +19,11 @@ def test_model_context_excludes_free_text_preferences():
     from app.agents.menu_proposal import safe_preference_context
 
     prefs = UserPrefs(cuisine="家常", breakfast_style="清淡", lunch_style="私人地址",
-                      health_goal="私人病史", today_status={"energy": "low"})
+                      health_goal="私人病史", today_status={"energy": "low"}, dish_count=3,
+                      meat_count=1, vegetable_count=2)
     assert safe_preference_context(prefs) == {
         "cuisine": "家常", "breakfast_style": "清淡", "today_status": {"energy": "low"},
+        "dish_count": 3, "meat_count": 1, "vegetable_count": 2,
     }
 
 
