@@ -37,6 +37,8 @@ class MenuQualityAgent:
                 ("午餐", plan.lunch),
                 ("晚餐", plan.dinner),
             ):
+                style_key = {"早餐": "breakfast_style", "午餐": "lunch_style", "晚餐": "dinner_style"}[meal_name]
+                style = getattr(prefs, style_key, None) or prefs.cuisine
                 if mealset is None or not any(
                     getattr(mealset, part, None) is not None
                     for part in ("main", "side", "staple", "soup")
@@ -47,6 +49,8 @@ class MenuQualityAgent:
                         continue
                     if matches_avoid(meal.name, meal.ingredients, avoid):
                         raise ValueError("菜单包含忌口食材")
+                    if "清淡" in (style or "") and meal.tags.get("spicy") in {"medium", "hot"}:
+                        raise ValueError(f"清淡餐次包含已知中辣或重辣菜品：{meal.name}")
                     if not meal.name.strip() or not meal.ingredients or not meal.steps:
                         raise ValueError(f"菜品信息不完整：{meal.name or '未命名菜品'}")
                     if any(
