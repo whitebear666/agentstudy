@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field
 from agent_controller import AgentController
 from models import Meal, RecipeMeta
 from skills.cooking_profile import build_mealset_timeline
+from skills.ingredient_normalizer import merge_shopping
 from skills.weather_context import get_current_weather, WeatherLookupError
 from skills.environment_context import get_mock_environment
 import database
@@ -222,6 +223,7 @@ class CustomRecipeRequest(BaseModel):
     cook_time_minutes: Optional[int] = None
     score: Optional[float] = None
     tags: List[str] = []
+    base_servings: Optional[int] = Field(default=None, ge=1, le=20)
 
 
 class ReplaceMealRequest(BaseModel):
@@ -302,6 +304,7 @@ def _custom_recipe_meals() -> List[Meal]:
                 name=name,
                 ingredients={str(key).strip(): str(value).strip() for key, value in ingredients.items() if str(key).strip()},
                 steps=[str(step).strip() for step in steps if str(step).strip()],
+                base_servings=item.get("base_servings"),
                 meta=RecipeMeta(
                     difficulty=meta.get("difficulty"),
                     cook_time_minutes=meta.get("cook_time_minutes"),
@@ -528,15 +531,15 @@ def _recipe_payload() -> List[Dict[str, Any]]:
 def _shopping_for_recipe_names(names: List[str]) -> Dict[str, str]:
     _sync_custom_recipes()
     wanted = {name.strip() for name in names if name.strip()}
-    shopping: Dict[str, str] = {}
+    shopping = []
     for meal in controller.agent.recipe_db:
         meal_name = meal.name.strip()
         is_match = any(want == meal_name or want in meal_name or meal_name in want for want in wanted)
         if not is_match:
             continue
         for name, qty in meal.ingredients.items():
-            shopping[name] = qty
-    return shopping
+            shopping.append((name, qty))
+    return merge_shopping(shopping)
 
 
 def _matched_recipe_names(names: List[str]) -> List[str]:
@@ -914,6 +917,7 @@ def custom_recipe(req: CustomRecipeRequest) -> Dict[str, Any]:
                 "time_source": "custom",
             },
             "tags": req.tags,
+            "base_servings": req.base_servings,
         }
     )
     user_id = _active_user_id.get()

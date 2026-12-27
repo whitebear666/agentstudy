@@ -72,6 +72,21 @@ def test_custom_recipe_is_saved_and_available_for_shopping(tmp_path, monkeypatch
     assert shopping["items"]["五花肉"] == "300g"
 
 
+def test_custom_recipe_servings_and_shared_ingredients(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    for name, quantity in [("家庭蒸蛋甲", "2个"), ("家庭蒸蛋乙", "3个")]:
+        saved = api_server.custom_recipe(api_server.CustomRecipeRequest(
+            name=name, ingredients={"鸡蛋": quantity}, steps=["蒸熟"], base_servings=2,
+        ))
+        assert saved["ok"]
+    meals = {meal.name: meal for meal in api_server._custom_recipe_meals()}
+    assert meals["家庭蒸蛋甲"].base_servings == 2
+    shopping = api_server.recipe_shopping(api_server.RecipeShoppingRequest(names=["家庭蒸蛋甲", "家庭蒸蛋乙"]))
+    assert shopping["items"]["鸡蛋"] == "5个"
+    with pytest.raises(ValueError):
+        api_server.CustomRecipeRequest(name="蒸蛋", base_servings=0)
+
+
 def test_generate_endpoint_persists_dish_shape(tmp_path, monkeypatch):
     _isolate_outputs(tmp_path, monkeypatch)
 

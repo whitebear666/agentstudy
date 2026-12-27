@@ -1101,13 +1101,13 @@ select {
 
 .custom-recipe-grid {
   display: grid;
-  grid-template-columns: 1fr 120px 120px;
+  grid-template-columns: 1fr 120px 120px 120px;
   gap: 10px;
 }
 
-.custom-recipe-grid .field:nth-child(4),
-.custom-recipe-grid .field:nth-child(5) {
-  grid-column: span 3;
+.custom-recipe-grid .field:nth-child(5),
+.custom-recipe-grid .field:nth-child(6) {
+  grid-column: 1 / -1;
 }
 
 .custom-recipe-grid textarea {
@@ -1841,8 +1841,8 @@ select {
     grid-template-columns: 1fr;
   }
 
-  .custom-recipe-grid .field:nth-child(4),
   .custom-recipe-grid .field:nth-child(5),
+  .custom-recipe-grid .field:nth-child(6),
   .profile-form-grid .field:nth-child(2),
   .profile-form-grid .field:nth-child(3),
   .profile-form-grid .field:nth-child(9),

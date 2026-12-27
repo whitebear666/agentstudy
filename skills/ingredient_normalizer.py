@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
-from typing import Dict
+from typing import Dict, Iterable, Tuple
 
 import yaml
 
@@ -42,8 +42,13 @@ def matches_avoid(name: str, ingredients: Dict[str, str], avoid) -> bool:
 
 
 def normalize_shopping(items: Dict[str, str]) -> Dict[str, str]:
+    return merge_shopping(items.items())
+
+
+def merge_shopping(items: Iterable[Tuple[str, str]]) -> Dict[str, str]:
+    """合并来自不同菜谱的同名食材，保留无法合并的原始用量。"""
     normalized: Dict[str, str] = {}
-    for raw_name, quantity in items.items():
+    for raw_name, quantity in items:
         name = str(raw_name).strip()
         if not name or name in NON_INGREDIENTS or any(p.search(name) for p in NON_INGREDIENT_PATTERNS):
             continue

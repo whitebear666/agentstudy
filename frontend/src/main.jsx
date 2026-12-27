@@ -1073,6 +1073,9 @@ function RecipeBrowser({
             <Field label={T.difficulty}>
               <input type="number" min="1" max="5" value={customRecipeForm.difficulty} onChange={(e) => updateCustomRecipe("difficulty", e.target.value)} />
             </Field>
+            <Field label="基准人数（选填）">
+              <input type="number" min="1" max="20" value={customRecipeForm.base_servings} onChange={(e) => updateCustomRecipe("base_servings", e.target.value)} placeholder="人数" />
+            </Field>
             <Field label={T.ingredientLines}>
               <textarea value={customRecipeForm.ingredientsText} onChange={(e) => updateCustomRecipe("ingredientsText", e.target.value)} placeholder={"土豆 2个\n五花肉 300g\n生抽 适量"} />
             </Field>
@@ -1856,7 +1859,7 @@ function App() {
   const [activeRecipeName, setActiveRecipeName] = useState("");
   const [pantryItems, setPantryItems] = useState([]);
   const [pantryForm, setPantryForm] = useState({ name: "", quantity: 1, unit: "\u4efd", category: "\u5176\u4ed6", expiry_date: "" });
-  const [customRecipeForm, setCustomRecipeForm] = useState({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2 });
+  const [customRecipeForm, setCustomRecipeForm] = useState({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2, base_servings: "" });
   const [notice, setNotice] = useState(null);
   const [detailItem, setDetailItem] = useState(null);
   const [cookingRecipe, setCookingRecipe] = useState(null);
@@ -1894,7 +1897,7 @@ function App() {
     setActiveRecipeName("");
     setPantryItems([]);
     setPantryForm({ name: "", quantity: 1, unit: "\u4efd", category: "\u5176\u4ed6", expiry_date: "" });
-    setCustomRecipeForm({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2 });
+    setCustomRecipeForm({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2, base_servings: "" });
     setNotice(null);
     setDetailItem(null);
     setCookingRecipe(null);
@@ -2174,6 +2177,7 @@ function App() {
       steps: customRecipeForm.stepsText.split(/\n+/).map((step) => step.trim()).filter(Boolean),
       cook_time_minutes: Number(customRecipeForm.cook_time_minutes) || 25,
       difficulty: Number(customRecipeForm.difficulty) || 2,
+      base_servings: customRecipeForm.base_servings ? Number(customRecipeForm.base_servings) : null,
       score: 4.3,
       tags: ["custom"],
     };
@@ -2193,7 +2197,7 @@ function App() {
       }
       setRecipes(data.recipes || recipes);
       setActiveRecipeName(payload.name);
-      setCustomRecipeForm({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2 });
+      setCustomRecipeForm({ name: "", ingredientsText: "", stepsText: "", cook_time_minutes: 25, difficulty: 2, base_servings: "" });
       setNotice({ type: "success", message: "\u81ea\u5b9a\u4e49\u83dc\u8c31\u5df2\u52a0\u5165\u83dc\u54c1\u5e93\u3002" });
     } catch (error) {
       setNotice({ type: "error", message: `\u4fdd\u5b58\u83dc\u8c31\u5931\u8d25\uff1a${error.message}` });
