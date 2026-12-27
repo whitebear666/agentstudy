@@ -62,6 +62,19 @@ def safe_today_status(status: Any) -> Dict[str, Any]:
     return result
 
 
+def safe_preference_context(prefs: Any) -> Dict[str, Any]:
+    """Free-text preferences stay local; only known categories leave the app."""
+    cuisines = {"家常", "清淡", "川菜", "粤菜", "川湘", "清爽"}
+    styles = cuisines | {"粥", "面", "少油", "少主食", "要肉", "快手", "微辣"}
+    goals = {"减脂", "增肌", "维持", "增重", "普通"}
+    fields = {"cuisine": cuisines, "breakfast_style": styles, "lunch_style": styles,
+              "dinner_style": styles, "health_goal": goals}
+    context = {key: value for key, allowed in fields.items()
+               if isinstance(value := getattr(prefs, key, None), str) and value in allowed}
+    context["today_status"] = safe_today_status(prefs.today_status)
+    return context
+
+
 def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
     # Custom recipes can contain private names and ingredients. Keep them local.
@@ -69,15 +82,7 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
     registry = MenuRankingRegistry(user_id=None, recipes=public_recipes,
                                    weather_context=safe_today_status(prefs.today_status))
     registry.searched_recipe_names.clear()
-    safe_status = prefs.today_status if isinstance(prefs.today_status, dict) else {}
-    context = {
-        "cuisine": prefs.cuisine,
-        "breakfast_style": prefs.breakfast_style,
-        "lunch_style": prefs.lunch_style,
-        "dinner_style": prefs.dinner_style,
-        "health_goal": prefs.health_goal,
-        "today_status": safe_today_status(safe_status),
-    }
+    context = safe_preference_context(prefs)
     if validation_feedback:
         # Do not send raw validation errors: they can contain private recipe text.
         context["previous_validation"] = (

@@ -15,6 +15,16 @@ def test_model_context_excludes_unrecognized_environment_data():
     assert safe_today_status({"energy": "private", "time_limit": -1}) == {}
 
 
+def test_model_context_excludes_free_text_preferences():
+    from app.agents.menu_proposal import safe_preference_context
+
+    prefs = UserPrefs(cuisine="家常", breakfast_style="清淡", lunch_style="私人地址",
+                      health_goal="私人病史", today_status={"energy": "low"})
+    assert safe_preference_context(prefs) == {
+        "cuisine": "家常", "breakfast_style": "清淡", "today_status": {"energy": "low"},
+    }
+
+
 def test_retry_returns_safe_validation_feedback_to_proposal(monkeypatch):
     calls = []
 
