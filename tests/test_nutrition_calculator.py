@@ -46,8 +46,19 @@ def test_unknown_units_and_missing_unit_weight_are_reported_not_guessed():
 def test_known_weight_units_are_converted_without_defaulting_to_one_serving():
     calculator = NutritionCalculator()
     calculator.nutrition_db = {
-        "鸡蛋": {"calories": 155, "protein": 13, "carbs": 1.1, "fat": 11, "unit_weight": 50},
+        "鸡蛋": {"calories": 155, "protein": 13, "carbs": 1.1, "fat": 11, "unit": "个", "unit_weight": 50},
     }
     meal = Meal("鸡蛋", {"鸡蛋": "2个"}, ["煮熟"])
 
     assert calculator.calculate_meal_nutrition(meal).calories == 155
+
+
+def test_piece_weight_and_nutrient_basis_are_distinct():
+    calculator = NutritionCalculator()
+    egg = Meal("鸡蛋", {"鸡蛋": "1个"}, [])
+    weighed = Meal("鸡蛋", {"鸡蛋": "50g"}, [])
+    assert calculator.calculate_meal_nutrition(egg).calories == 77.5
+    assert calculator.calculate_meal_nutrition(weighed).calories == 77.5
+    assert calculator._quantity_ratio({"unit": "个", "unit_weight": 60}, 1, "个") == 0.6
+    assert calculator._quantity_ratio({"unit": "ml", "unit_weight": 100}, 100, "g") is None
+    assert calculator._quantity_ratio({"unit": "g", "unit_weight": 100}, 1, "根") is None

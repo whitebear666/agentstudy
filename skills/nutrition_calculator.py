@@ -127,18 +127,24 @@ class NutritionCalculator:
         unit_weight = data.get("unit_weight")
         if not isinstance(unit_weight, (int, float)) or unit_weight <= 0:
             return None
+        basis = data.get("unit")
+        if basis is None and unit_weight == 100:
+            basis = "g"  # 兼容旧版每100克条目；其他缺失单位不猜测。
+        pieces = {"个", "只", "根", "片", "瓣", "颗"}
+        # 单件条目的营养值按100克记录，unit_weight 是单件重量。
+        mass_basis = 100 if basis in pieces else unit_weight
         if unit in {"g", "克"}:
-            return quantity / unit_weight
+            return quantity / mass_basis if basis in pieces or basis in {"g", "克"} else None
         if unit in {"kg", "公斤"}:
-            return quantity * 1000 / unit_weight
+            return quantity * 1000 / mass_basis if basis in pieces or basis in {"g", "克"} else None
         if unit in {"斤"}:
-            return quantity * 500 / unit_weight
+            return quantity * 500 / mass_basis if basis in pieces or basis in {"g", "克"} else None
         if unit in {"两"}:
-            return quantity * 50 / unit_weight
-        if unit in {"ml", "毫升"} and data.get("unit") in {"ml", "毫升"}:
+            return quantity * 50 / mass_basis if basis in pieces or basis in {"g", "克"} else None
+        if unit in {"ml", "毫升"} and basis in {"ml", "毫升"}:
             return quantity / unit_weight
-        if unit in {"个", "只", "根", "片", "瓣", "颗"}:
-            return quantity * unit_weight / 100
+        if unit in pieces and basis in pieces and unit == basis:
+            return quantity * unit_weight / mass_basis
         return None
 
     def _find_nutrition_entry(self, name: str) -> Optional[Tuple[str, Dict]]:
