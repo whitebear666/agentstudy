@@ -5,8 +5,8 @@
 | 指标 | 基线分子/分母 | 当前分子/分母 | 基线比率 | 当前比率 |
 |---|---:|---:|---:|---:|
 | breakfast_appropriate | 170/170 | 170/170 | 1.0 | 1.0 |
-| shopping_pollution | 160/4147 | 0/2911 | 0.0386 | 0.0 |
-| shopping_duplicates | 81/4147 | 0/2911 | 0.0195 | 0.0 |
+| shopping_pollution | 160/4147 | 0/2912 | 0.0386 | 0.0 |
+| shopping_duplicates | 81/4147 | 0/2912 | 0.0195 | 0.0 |
 | avoid_menus | 0/5 | 0/5 | 0.0 | 0.0 |
 | structure | 0/6 | 6/6 | 0.0 | 1.0 |
 
@@ -26,8 +26,8 @@
 | light_spicy | 0/12 |
 | breakfast_appropriate | 176/176 |
 | structure | 6/6 |
-| shopping_pollution | 0/2883 |
-| shopping_duplicates | 0/2883 |
+| shopping_pollution | 0/3045 |
+| shopping_duplicates | 0/3045 |
 | budget_met | 0/0（不可评估） |
 
 逐约束核验 57 项通过、32 项不可核验；44 例预算均因数据不足无法完整估价。未知辣度菜品 8 道，营养数据不足 88 天。此轮未调用模型，不能据此评价模型质量。
