@@ -163,6 +163,59 @@ def reference_cost_coverage(shopping):
     return {"known_subtotal": round(total, 2), "unknown_items": unknown, "complete": unknown == 0}
 
 
+def verify_pantry_shopping(plans, shopping, prefs, pantry):
+    """独立核对可量化的需求与库存；缺少份量时不宣称采购正确。"""
+    from agent import _parse_shopping_quantity
+
+    if not plans:
+        return None
+    units = {"g": ("mass", 1), "克": ("mass", 1), "kg": ("mass", 1000),
+             "公斤": ("mass", 1000), "千克": ("mass", 1000), "斤": ("mass", 500),
+             "两": ("mass", 50), "ml": ("volume", 1), "毫升": ("volume", 1),
+             "l": ("volume", 1000), "升": ("volume", 1000)}
+
+    def key_unit(unit):
+        return units.get(unit.lower(), (unit.lower(), 1))
+
+    demand, stock, actual = {}, {}, {}
+    for day in plans:
+        for kind in MEALS:
+            for meal in dishes(getattr(day, kind)):
+                if not meal.base_servings:
+                    return None
+                for name, quantity in meal.ingredients.items():
+                    parsed = _parse_shopping_quantity(quantity)
+                    if not parsed:
+                        return None
+                    amount, unit = parsed
+                    group, factor = key_unit(unit)
+                    name = ALIASES.get(name, name)
+                    if name in NON_INGREDIENTS or any(p.search(name) for p in NON_INGREDIENT_PATTERNS):
+                        continue
+                    key = (name, group)
+                    demand[key] = demand.get(key, 0) + amount * factor * prefs.people / meal.base_servings
+    for item in pantry:
+        if item.get("expires_in_days", 1) < 0:
+            continue
+        name = ALIASES.get(item["name"], item["name"])
+        group, factor = key_unit(item["unit"])
+        key = (name, group)
+        stock[key] = stock.get(key, 0) + item["quantity"] * factor
+    if any(name == stock_name and group != stock_group
+           for name, group in demand for stock_name, stock_group in stock):
+        return None
+    for name, quantity in normalize_shopping(shopping).items():
+        parsed = _parse_shopping_quantity(quantity)
+        if not parsed:
+            return None
+        amount, unit = parsed
+        group, factor = key_unit(unit)
+        key = (name, group)
+        actual[key] = actual.get(key, 0) + amount * factor
+    return all(abs(actual.get(key, 0) - max(0, demand.get(key, 0) - stock.get(key, 0))) < 0.01
+               for key in demand.keys() | actual.keys())
+
+
 def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, schedule_notes=()):
     """逐条核验可观测约束；无证据的软偏好不冒充通过。"""
     meals = [m for day in plans for kind in MEALS for m in dishes(getattr(day, kind))]
@@ -234,9 +287,7 @@ def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, sched
                 candidate = case["fixture"]["force_candidate"]
                 value = value and all(m.name != candidate for m in meals)
         elif requirement in ("shopping_list_contains_only_missing_ingredients", "do_not_buy_available_pantry_item"):
-            # Exact unit/quantity sufficiency is required to decide whether a purchase is unnecessary.
-            if not case.get("pantry"):
-                value = True
+            value = verify_pantry_shopping(plans, shopping, prefs, case.get("pantry", []))
         elif requirement == "shopping_list_contains_required_missing_ingredients":
             value = bool(shopping) if not case.get("pantry") else None
         results[requirement] = "unverified" if value is None else ("pass" if value else "fail")

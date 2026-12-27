@@ -1,4 +1,4 @@
-from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost, compare_reports, select_cases, cases_digest, check_requirements
+from eval.run_eval import dishes, rate, spicy_level, light_spice_counts, structure_matches, estimate_reference_cost, compare_reports, select_cases, cases_digest, check_requirements, verify_pantry_shopping
 from models import DayPlan, Meal, MealSet, UserPrefs
 from skills.meal_classifier import MealClassifierSkill
 import pytest
@@ -111,3 +111,13 @@ def test_dishes_include_extras_without_empty_slots():
 
 def test_dirty_shopping_fixture_is_cleaned():
     assert normalize_shopping({"锅": "1个", "盐": "1g", "食盐": "2g"}) == {"盐": "3g"}
+
+def test_pantry_shopping_verifies_quantities_without_assuming_unknowns():
+    meal = Meal("蒸蛋", {"鸡蛋": "2个"}, ["蒸熟"], base_servings=2)
+    day = DayPlan(1, MealSet(meal), MealSet(meal), MealSet(meal))
+    pantry = [{"name": "鸡蛋", "quantity": 2, "unit": "个"}]
+    prefs = UserPrefs(people=2, days=1)
+    assert verify_pantry_shopping([day], {"鸡蛋": "4个"}, prefs, pantry) is True
+    assert verify_pantry_shopping([day], {}, prefs, pantry) is False
+    meal.base_servings = None
+    assert verify_pantry_shopping([day], {}, prefs, pantry) is None
