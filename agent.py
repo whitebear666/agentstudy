@@ -24,7 +24,7 @@ from models import UserPrefs, Meal, DayPlan, MealSet
 from tools import ROOT, ReadJsonTool, WriteJsonTool, WriteTextTool
 from skills.meal_composer import MealComposerSkill, CandidateMeal
 from skills.cooking_profile import build_mealset_timeline, build_recipe_meta, mealset_total_time, stars
-from skills.ingredient_normalizer import matches_avoid
+from skills.ingredient_normalizer import ALIASES, matches_avoid
 from skills.recipe_quality import clean_recipe_object, pantry_expiry_priority, pantry_match_score
 from skills.ingredient_normalizer import normalize_shopping
 
@@ -59,7 +59,7 @@ def _tag_str(tags: dict, key: str) -> str:
     return str(v) if isinstance(v, str) else ""
 
 
-_SHOPPING_QUANTITY = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(g|克|kg|千克|ml|毫升|L|升|个|只|根|瓣|片|块|颗)\s*$", re.IGNORECASE)
+_SHOPPING_QUANTITY = re.compile(r"^\s*(\d+(?:\.\d+)?)\s*(g|克|kg|千克|公斤|斤|两|ml|毫升|L|升|个|只|根|瓣|片|块|颗)\s*$", re.IGNORECASE)
 
 
 def _parse_shopping_quantity(value: str) -> Optional[Tuple[float, str]]:
@@ -148,8 +148,49 @@ def _stock_priority(fridge: Any, pantry: Any) -> Dict[str, int]:
     return priority
 
 
-def _is_in_stock(ingredient: str, stock_names: List[str]) -> bool:
-    return any(item == ingredient or item in ingredient or ingredient in item for item in stock_names)
+def _subtract_pantry(shopping: Dict[str, str], pantry: Any, on_date: date | None = None) -> Dict[str, str]:
+    """仅扣除同名且单位可换算的明确库存；未知数量保留在采购清单。"""
+    if not isinstance(pantry, dict):
+        return shopping
+    units = {"g": ("mass", 1), "克": ("mass", 1), "kg": ("mass", 1000),
+             "千克": ("mass", 1000), "公斤": ("mass", 1000), "斤": ("mass", 500),
+             "两": ("mass", 50), "ml": ("volume", 1), "毫升": ("volume", 1),
+             "l": ("volume", 1000), "升": ("volume", 1000)}
+    available = {}
+    for name, item in pantry.items():
+        if not isinstance(item, dict):
+            continue
+        expiry = item.get("expiry_date")
+        if expiry:
+            try:
+                if date.fromisoformat(str(expiry)[:10]) < (on_date or date.today()):
+                    continue
+            except ValueError:
+                continue
+        try:
+            amount = float(item["quantity"])
+            unit = str(item["unit"]).strip().lower()
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not 0 < amount < float("inf"):
+            continue
+        name = ALIASES.get(str(name).strip(), str(name).strip())
+        group, factor = units.get(unit, (unit, 1))
+        key = (name, group)
+        available[key] = available.get(key, 0) + amount * factor
+    result = {}
+    for name, quantity in shopping.items():
+        parsed = _parse_shopping_quantity(quantity)
+        if not parsed:
+            result[name] = quantity
+            continue
+        amount, unit = parsed
+        group, factor = units.get(unit, (unit, 1))
+        stock = available.get((ALIASES.get(name, name), group), 0)
+        remaining = max(0, amount - stock / factor)
+        if remaining > 1e-9:
+            result[name] = _format_shopping_quantity(remaining, unit)
+    return result
 
 
 def _is_recipe_meta_step(text: str) -> bool:
@@ -672,18 +713,11 @@ class GroceryMealAgent:
         # 合并购物清单（仍然 MVP：不累加数量）
         need: Dict[str, str] = {}
 
-        try:
-            have_all = _stock_names(fridge, pantry)
-        except Exception:
-            have_all = []
-
         def add_mealset(ms: MealSet) -> None:
             for meal in [ms.main, ms.side, ms.staple, ms.soup, *ms.extras]:
                 if not meal:
                     continue
                 for k, v in meal.ingredients.items():
-                    if _is_in_stock(k, have_all):
-                        continue
                     if not _is_valid_ingredient_name(k):
                         continue
                     quantity = _scale_ingredient_quantity(v, prefs.people, meal.base_servings)
@@ -710,7 +744,7 @@ class GroceryMealAgent:
             for day in day_plans for kind in ("breakfast", "lunch", "dinner")
         ):
             self.last_schedule_notes.append("部分整餐预计时间超过今日可用时间，请调整菜数或预留更多时间")
-        return day_plans, normalize_shopping(need)
+        return day_plans, _subtract_pantry(normalize_shopping(need), pantry, self.planning_start)
 
     def render_markdown(self, prefs: UserPrefs, plans: List[DayPlan]) -> str:
         lines: List[str] = []

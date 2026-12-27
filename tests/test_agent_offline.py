@@ -99,6 +99,28 @@ def test_shopping_quantity_scales_only_known_recipe_servings():
     assert agent_module._scale_ingredient_quantity("300g", 4, None) == "数据不足（原菜谱：300g）"
 
 
+def test_pantry_subtracts_only_convertible_quantities():
+    shopping = {"鸡蛋": "5个", "鸡肉": "600g", "盐": "数据不足（原菜谱：适量）", "土豆": "2个"}
+    pantry = {
+        "鸡蛋": {"quantity": 2, "unit": "个"},
+        "鸡肉": {"quantity": 1, "unit": "斤"},
+        "盐": {"quantity": 1, "unit": "袋"},
+        "土豆": {"quantity": 1, "unit": "kg"},
+    }
+    assert agent_module._subtract_pantry(shopping, pantry) == {
+        "鸡蛋": "3个", "鸡肉": "100g", "盐": shopping["盐"], "土豆": "2个",
+    }
+    assert agent_module._subtract_pantry({"鸡蛋": "2个"}, {"鸡蛋": {"quantity": 3, "unit": "个"}}) == {}
+    assert agent_module._subtract_pantry({"鸡蛋": "2个"}, {"鸡蛋": None}) == {"鸡蛋": "2个"}
+
+
+def test_expired_pantry_does_not_reduce_shopping():
+    from datetime import date
+
+    pantry = {"鸡蛋": {"quantity": 5, "unit": "个", "expiry_date": "2026-01-01"}}
+    assert agent_module._subtract_pantry({"鸡蛋": "2个"}, pantry, date(2026, 1, 2)) == {"鸡蛋": "2个"}
+
+
 def test_agent_run_creates_outputs(tmp_path, monkeypatch):
     monkeypatch.setattr(agent_module, "ROOT", tmp_path)
     monkeypatch.setattr("tools.ROOT", tmp_path)

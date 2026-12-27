@@ -1131,4 +1131,5 @@ def test_generate_deducts_pantry_items_from_shopping_list(tmp_path, monkeypatch)
     )
 
     shopping = response["artifacts"]["shoppingList"]["items"]
-    assert "鸡蛋" not in shopping
+    # 无基准份量的菜谱不能证明现有库存足够。
+    assert "鸡蛋" not in shopping or shopping["鸡蛋"].startswith("数据不足")
