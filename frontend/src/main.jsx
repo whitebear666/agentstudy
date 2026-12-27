@@ -970,6 +970,22 @@ function CalendarView({ menu, onInspect, onGenerate, loading }) {
   );
 }
 
+function RecipeServingsEditor({ recipe, onSave }) {
+  const [value, setValue] = useState(recipe.base_servings ?? "");
+  return (
+    <form className="consume-actions" onSubmit={(event) => {
+      event.preventDefault();
+      onSave(recipe.name, value === "" ? null : Number(value));
+    }}>
+      <label>菜谱用量对应人数
+        <input type="number" min="1" max="20" value={value} placeholder="未知"
+          onChange={(event) => setValue(event.target.value)} />
+      </label>
+      <button type="submit">保存份量</button>
+    </form>
+  );
+}
+
 function RecipeBrowser({
   recipes,
   selectedNames,
@@ -988,6 +1004,7 @@ function RecipeBrowser({
   customRecipeForm,
   setCustomRecipeForm,
   onSaveCustomRecipe,
+  onSaveServings,
   onDishFeedback,
 }) {
   const [query, setQuery] = useState("");
@@ -1102,6 +1119,7 @@ function RecipeBrowser({
               <IconBadge icon={Star}>{T.difficulty} {stars(active.meta?.difficulty)}</IconBadge>
               <IconBadge icon={Sparkles}>{active.meta?.score || 4.0}/5</IconBadge>
             </div>
+            <RecipeServingsEditor key={active.name + ":" + (active.base_servings ?? "")} recipe={active} onSave={onSaveServings} />
             <div className="recipe-preference-actions">
               <button onClick={() => onStartCooking(active)}><PlayCircle size={15} /> {T.startCooking}</button>
               <button onClick={() => onDishFeedback(active.name, "like")}><Heart size={15} /> {T.likeDish}</button>
@@ -2205,6 +2223,20 @@ function App() {
     }
   }
 
+  async function saveRecipeServings(name, servings) {
+    try {
+      const response = await apiFetch(`${API_BASE}/api/recipes/servings`, {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, servings }),
+      });
+      const data = await readJsonResponse(response);
+      setRecipes(data.recipes);
+      setNotice({ type: "success", message: "个人菜谱份量已保存。" });
+    } catch (error) {
+      setNotice({ type: "error", message: `保存份量失败：${error.message}` });
+    }
+  }
+
   function consumeMeal(meal) {
     const ingredients = mealIngredients(meal);
     if (!ingredients.length) {
@@ -2577,6 +2609,7 @@ function App() {
           customRecipeForm={customRecipeForm}
           setCustomRecipeForm={setCustomRecipeForm}
           onSaveCustomRecipe={saveCustomRecipe}
+          onSaveServings={saveRecipeServings}
           onDishFeedback={recordDishFeedback}
         />
       )}

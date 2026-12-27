@@ -87,6 +87,24 @@ def test_custom_recipe_servings_and_shared_ingredients(tmp_path, monkeypatch):
         api_server.CustomRecipeRequest(name="蒸蛋", base_servings=0)
 
 
+def test_recipe_servings_are_private_and_resettable(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    with TestClient(api_server.app) as first, TestClient(api_server.app) as second:
+        first.post("/api/auth/register", json={"email": "servings-a@example.test", "password": "servings-password-a"})
+        second.post("/api/auth/register", json={"email": "servings-b@example.test", "password": "servings-password-b"})
+        assert first.cookies.get("meal_session") != second.cookies.get("meal_session")
+        assert database.get_session_user(first.cookies.get("meal_session"))["id"] != database.get_session_user(second.cookies.get("meal_session"))["id"]
+        name = first.get("/api/recipes").json()["recipes"][0]["name"]
+        response = first.put("/api/recipes/servings", json={"name": name, "servings": 4})
+        assert response.status_code == 200
+        find = lambda data: next(r for r in data["recipes"] if r["name"] == name)["base_servings"]
+        assert find(response.json()) == 4
+        assert find(second.get("/api/recipes").json()) != 4
+        assert first.get("/api/account/export").json()["recipe_servings"] == {name: 4}
+        assert first.put("/api/recipes/servings", json={"name": name, "servings": 21}).status_code == 422
+        assert find(first.put("/api/recipes/servings", json={"name": name, "servings": None}).json()) is None
+
+
 def test_generate_endpoint_persists_dish_shape(tmp_path, monkeypatch):
     _isolate_outputs(tmp_path, monkeypatch)
 

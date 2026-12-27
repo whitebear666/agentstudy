@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import random
 import re
+from copy import deepcopy
 from datetime import date, timedelta
 from typing import Any, Dict, List, Tuple, Optional
 
@@ -246,8 +247,8 @@ class GroceryMealAgent:
         except Exception:
             pass
 
-        self.recipe_db = DEFAULT_RECIPE_DB
-        self.recipe_meta = {m.name: {} for m in DEFAULT_RECIPE_DB}
+        self.recipe_db = deepcopy(DEFAULT_RECIPE_DB)
+        self.recipe_meta = {m.name: {} for m in self.recipe_db}
 
     def _parse_recipes_with_meta(self, raw: Any) -> Tuple[List[Meal], Dict[str, dict]]:
         if not isinstance(raw, list):

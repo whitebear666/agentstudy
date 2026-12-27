@@ -226,6 +226,11 @@ class CustomRecipeRequest(BaseModel):
     base_servings: Optional[int] = Field(default=None, ge=1, le=20)
 
 
+class RecipeServingsRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    servings: Optional[int] = Field(default=None, ge=1, le=20)
+
+
 class ReplaceMealRequest(BaseModel):
     day: int = 1
     meal_type: str = "dinner"
@@ -330,6 +335,15 @@ def _sync_custom_recipes() -> None:
         controller.agent.recipe_db.append(meal)
         controller.agent.recipe_meta[meal.name] = {"source": "custom"}
         existing.add(meal.name)
+    user_id = _active_user_id.get()
+    if user_id is not None:
+        agent = controller.agent
+        if not hasattr(agent, "_original_servings"):
+            agent._original_servings = {}
+        overrides = database.list_recipe_servings(user_id)
+        for meal in agent.recipe_db:
+            agent._original_servings.setdefault(meal.name, meal.base_servings)
+            meal.base_servings = overrides.get(meal.name, agent._original_servings[meal.name])
 
 
 def _pantry_items() -> List[Dict[str, Any]]:
@@ -529,6 +543,7 @@ def _recipe_payload() -> List[Dict[str, Any]]:
                     "time_source": meal.meta.time_source,
                 },
                 "tags": tags,
+                "base_servings": meal.base_servings,
             }
         )
     return recipes
@@ -747,6 +762,7 @@ def put_profile(req: ProfileRequest, user: Dict[str, Any] = Depends(_current_use
 def export_account(user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any]:
     exported = database.export_user_data(user["id"])
     exported["custom_recipes"] = _custom_recipe_records()
+    exported["recipe_servings"] = database.list_recipe_servings(user["id"])
     return exported
 
 
@@ -821,6 +837,7 @@ def state() -> Dict[str, Any]:
 
 @app.post("/api/chat")
 def chat(req: ChatRequest) -> Dict[str, Any]:
+    _sync_custom_recipes()
     try:
         budget_tokens = min(100000, max(512, int(os.getenv("MODEL_REQUEST_TOKEN_BUDGET", "12000"))))
     except ValueError:
@@ -842,6 +859,7 @@ def chat(req: ChatRequest) -> Dict[str, Any]:
 
 @app.post("/api/generate")
 def generate(req: GenerateRequest) -> Dict[str, Any]:
+    _sync_custom_recipes()
     prefs = controller.state.prefs
     prefs.people = max(1, min(10, int(req.people)))
     prefs.days = max(1, min(14, int(req.days)))
@@ -902,6 +920,16 @@ def recipes() -> Dict[str, Any]:
     return {"recipes": _recipe_payload()}
 
 
+@app.put("/api/recipes/servings")
+def put_recipe_servings(req: RecipeServingsRequest, user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any]:
+    name = req.name.strip()
+    _sync_custom_recipes()
+    if not any(meal.name == name for meal in controller.agent.recipe_db):
+        raise HTTPException(status_code=404, detail="未找到菜谱")
+    database.save_recipe_servings(user["id"], name, req.servings)
+    return {"ok": True, "recipes": _recipe_payload()}
+
+
 @app.post("/api/recipes/custom")
 def custom_recipe(req: CustomRecipeRequest) -> Dict[str, Any]:
     name = req.name.strip()
@@ -931,6 +959,8 @@ def custom_recipe(req: CustomRecipeRequest) -> Dict[str, Any]:
     _write_json(custom_path, records)
     controller.agent.recipe_db = [meal for meal in controller.agent.recipe_db if meal.name != name]
     controller.agent.recipe_meta.pop(name, None)
+    if hasattr(controller.agent, "_original_servings"):
+        controller.agent._original_servings.pop(name, None)
     _sync_custom_recipes()
     return {"ok": True, "message": "自定义菜谱已保存。", "recipes": _recipe_payload()}
 

@@ -99,6 +99,12 @@ def initialize_database() -> None:
                 profile_json TEXT NOT NULL DEFAULT '{}',
                 updated_at TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS recipe_servings (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                recipe_name TEXT NOT NULL,
+                servings INTEGER NOT NULL CHECK(servings BETWEEN 1 AND 20),
+                PRIMARY KEY(user_id, recipe_name)
+            );
             CREATE TABLE IF NOT EXISTS agent_sessions (
                 user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
                 state_json TEXT NOT NULL,
@@ -373,6 +379,22 @@ def record_login_failure(identifier_hash: str, max_failures: int = 5, window_min
 def clear_login_failures(identifier_hash: str) -> None:
     with connection_scope() as db:
         db.execute("DELETE FROM login_throttles WHERE identifier_hash=?", (identifier_hash,))
+
+
+def list_recipe_servings(user_id: int) -> Dict[str, int]:
+    with connection_scope() as db:
+        rows = db.execute("SELECT recipe_name, servings FROM recipe_servings WHERE user_id=?", (user_id,)).fetchall()
+    return {row["recipe_name"]: row["servings"] for row in rows}
+
+
+def save_recipe_servings(user_id: int, name: str, servings: Optional[int]) -> None:
+    with connection_scope() as db:
+        if servings is None:
+            db.execute("DELETE FROM recipe_servings WHERE user_id=? AND recipe_name=?", (user_id, name))
+        else:
+            db.execute("""INSERT INTO recipe_servings(user_id,recipe_name,servings) VALUES(?,?,?)
+                       ON CONFLICT(user_id,recipe_name) DO UPDATE SET servings=excluded.servings""",
+                       (user_id, name, servings))
 
 
 def read_profile(user_id: int) -> Dict[str, Any]:
