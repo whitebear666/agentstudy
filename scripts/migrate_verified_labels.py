@@ -51,6 +51,18 @@ def migrate_labels(historical, current, checkpoint):
     return migrated
 
 
+def build_seed_checkpoint(historical, current, checkpoint):
+    """生成当前输入的续跑检查点；实际续跑仍须匹配模型和端点身份。"""
+    migrated = migrate_labels(historical, current, checkpoint)
+    indices = {recipe["name"]: str(i) for i, recipe in enumerate(current)}
+    encoded = json.dumps(current, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return {
+        "input_sha256": hashlib.sha256(encoded.encode("utf-8")).hexdigest(),
+        "label_identity": checkpoint["label_identity"],
+        "completed": {indices[recipe["name"]]: recipe for recipe in migrated},
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
@@ -59,6 +71,7 @@ def main():
     parser.add_argument("--current", type=Path, required=True)
     parser.add_argument("--checkpoint", type=Path, required=True)
     parser.add_argument("--output", type=Path, help="写入新的已验证标签子集，不覆盖已有文件")
+    parser.add_argument("--seed-checkpoint", type=Path, help="写入新的续跑检查点，不覆盖已有文件")
     args = parser.parse_args()
     if args.historical_ref:
         if args.historical_ref.startswith("-"):
@@ -68,11 +81,16 @@ def main():
     else:
         historical = json.loads(args.historical.read_text(encoding="utf-8-sig"))
     current, checkpoint = (json.loads(p.read_text(encoding="utf-8-sig")) for p in (args.current, args.checkpoint))
-    migrated = migrate_labels(historical, current, checkpoint)
+    seed = build_seed_checkpoint(historical, current, checkpoint)
+    migrated = list(seed["completed"].values())
     print(f"已核实 {len(migrated)} 条；检查点完成 {len(checkpoint['completed'])} 条")
     if args.output:
         with args.output.open("x", encoding="utf-8") as out:
             json.dump(migrated, out, ensure_ascii=False, indent=2)
+    if args.seed_checkpoint:
+        with args.seed_checkpoint.open("x", encoding="utf-8") as out:
+            json.dump(seed, out, ensure_ascii=False, indent=2)
+        print("检查点保留历史模型身份；续跑前须使用相同模型和端点，不能混用不同模型。")
 
 
 if __name__ == "__main__":

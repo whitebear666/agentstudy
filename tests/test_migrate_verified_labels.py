@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from scripts.migrate_verified_labels import migrate_labels
+from scripts.migrate_verified_labels import build_seed_checkpoint, migrate_labels
 from scripts.llm_tag_recipes import SYSTEM
 from skills.recipe_quality import label_input_digest
 
@@ -14,7 +14,8 @@ def sample():
             "dish_role": ["side"]}
     encoded = json.dumps(historical, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     checkpoint = {"input_sha256": hashlib.sha256(encoded.encode()).hexdigest(),
-                  "label_identity": {"schema_version": 1, "model": {"model": "test"},
+                  "label_identity": {"schema_version": 1, "model": {"model": "test",
+                                      "endpoint_sha256": hashlib.sha256(b"").hexdigest()},
                                      "contract_sha256": hashlib.sha256(SYSTEM.encode()).hexdigest()},
                   "completed": {"0": {**historical[0], "quality_tag_status": "model",
                                       "quality_tags": tags}}}
@@ -45,3 +46,25 @@ def test_reject_duplicate_current_names_and_invalid_indices():
     checkpoint["completed"]["00"] = checkpoint["completed"]["0"]
     with pytest.raises(ValueError):
         migrate_labels(historical, historical, checkpoint)
+
+
+def test_seed_uses_current_indices_and_resumes_without_relabeling(tmp_path):
+    from scripts.llm_tag_recipes import tag_with_checkpoint
+
+    historical, checkpoint = sample()
+    current = [{"name": "新菜", "ingredients": {}, "steps": []}, *historical]
+    seed = build_seed_checkpoint(historical, current, checkpoint)
+    assert set(seed["completed"]) == {"1"}
+
+    class Client:
+        model = "test"
+
+        def generate(self, *args, **kwargs):
+            return json.dumps(historical_tags)
+
+    historical_tags = checkpoint["completed"]["0"]["quality_tags"]
+    path = tmp_path / "seed.json"
+    path.write_text(json.dumps(seed), encoding="utf-8")
+    result, attempted, completed = tag_with_checkpoint(current, Client(), path, resume=True)
+    assert (attempted, completed) == (1, 2)
+    assert result[1]["quality_input_sha256"] == label_input_digest(historical[0])
