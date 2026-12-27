@@ -537,26 +537,33 @@ function PlanningForm({ form, setForm, onGenerate, loading, blacklistedCount, fa
   const [weatherCity, setWeatherCity] = useState("");
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [weatherMessage, setWeatherMessage] = useState("");
+  const [weatherCandidates, setWeatherCandidates] = useState([]);
   const [environmentLoading, setEnvironmentLoading] = useState(false);
   const [environmentMessage, setEnvironmentMessage] = useState("");
   function update(key, value) {
     setForm((prev) => ({ ...prev, [key]: value }));
   }
 
-  async function loadWeather() {
+  async function loadWeather(placeId = null) {
     if (!weatherCity.trim()) {
       setWeatherMessage("请先填写城市名称");
       return;
     }
     setWeatherLoading(true);
     setWeatherMessage("");
+    setWeatherCandidates([]);
     try {
       const response = await apiFetch(`${API_BASE}/api/context/weather`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ city: weatherCity.trim() }),
+        body: JSON.stringify({ city: weatherCity.trim(), place_id: placeId }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.detail || "天气查询失败");
+      if (result.candidates) {
+        setWeatherCandidates(result.candidates);
+        setWeatherMessage("请选择对应城市");
+        return;
+      }
       update("today_status", {
         ...form.today_status,
         weather: result.category,
@@ -682,9 +689,14 @@ function PlanningForm({ form, setForm, onGenerate, loading, blacklistedCount, fa
           </Field>
           <Field label="今日天气（可选）">
             <div className="weather-query-control">
-              <input value={weatherCity} onChange={(e) => setWeatherCity(e.target.value)} maxLength={80} placeholder="手动输入城市，如杭州" />
-              <button type="button" disabled={weatherLoading} onClick={loadWeather}>{weatherLoading ? "查询中" : "查询天气"}</button>
+              <input value={weatherCity} onChange={(e) => { setWeatherCity(e.target.value); setWeatherCandidates([]); }} maxLength={80} placeholder="手动输入城市，如杭州" />
+              <button type="button" disabled={weatherLoading} onClick={() => loadWeather()}>{weatherLoading ? "查询中" : "查询天气"}</button>
             </div>
+            {weatherCandidates.length > 0 && <select aria-label="选择天气城市" value="" disabled={weatherLoading}
+              onChange={(e) => loadWeather(Number(e.target.value))}>
+              <option value="" disabled>选择对应城市</option>
+              {weatherCandidates.map((city) => <option key={city.id} value={city.id}>{city.label}</option>)}
+            </select>}
           </Field>
           <Field label="室内环境（模拟）">
             <button type="button" disabled={environmentLoading} onClick={loadMockEnvironment}>

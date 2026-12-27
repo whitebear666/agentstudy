@@ -188,6 +188,7 @@ class TodayStatus(BaseModel):
 
 class WeatherRequest(BaseModel):
     city: str = Field(min_length=1, max_length=80)
+    place_id: Optional[int] = Field(default=None, gt=0)
 
 
 class GenerateRequest(BaseModel):
@@ -810,7 +811,7 @@ def recipe_feedback_summary(user: Dict[str, Any] = Depends(_current_user)) -> Di
 @app.post("/api/context/weather")
 def current_weather(req: WeatherRequest, _user: Dict[str, Any] = Depends(_current_user)) -> Dict[str, Any]:
     try:
-        return get_current_weather(req.city)
+        return get_current_weather(req.city, req.place_id) if req.place_id is not None else get_current_weather(req.city)
     except WeatherLookupError as exc:
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 

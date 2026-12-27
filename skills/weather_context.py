@@ -40,16 +40,28 @@ def _describe_weather(code: int) -> tuple[str, str]:
     return "天气变化", "cloudy"
 
 
-def get_current_weather(city: str) -> Dict[str, Any]:
+def get_current_weather(city: str, place_id: int | None = None) -> Dict[str, Any]:
     city = city.strip()
     if not city or len(city) > 80:
         raise WeatherLookupError("请输入不超过80个字符的城市名称")
-    geo_query = urlencode({"name": city, "count": 1, "language": "zh", "format": "json"})
+    geo_query = urlencode({"name": city, "count": 10, "language": "zh", "format": "json"})
     geo = _get_json(f"https://geocoding-api.open-meteo.com/v1/search?{geo_query}")
     results = geo.get("results")
     if not isinstance(results, list) or not results:
         raise WeatherLookupError("没有找到这个城市，请补充省份或国家名称")
-    place = results[0]
+    places = [p for p in results if isinstance(p, dict) and isinstance(p.get("id"), int)
+              and isinstance(p.get("latitude"), (int, float)) and isinstance(p.get("longitude"), (int, float))]
+    if not places:
+        raise WeatherLookupError("城市坐标数据无效")
+    if place_id is not None:
+        place = next((p for p in places if p["id"] == place_id), None)
+        if place is None:
+            raise WeatherLookupError("所选城市已失效，请重新查询")
+    elif len(places) > 1:
+        return {"candidates": [{"id": p["id"], "label": ", ".join(
+            str(p[k]) for k in ("name", "admin1", "country") if p.get(k))} for p in places]}
+    else:
+        place = places[0]
     if not isinstance(place, dict) or not isinstance(place.get("latitude"), (int, float)) or not isinstance(place.get("longitude"), (int, float)):
         raise WeatherLookupError("城市坐标数据无效")
     forecast_query = urlencode({
