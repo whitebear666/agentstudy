@@ -64,7 +64,9 @@ def safe_today_status(status: Any) -> Dict[str, Any]:
 
 def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
-    registry = MenuRankingRegistry(user_id=None, recipes=agent.recipe_db,
+    # Custom recipes can contain private names and ingredients. Keep them local.
+    public_recipes = [meal for meal in agent.recipe_db if meal.tags.get("source") != "custom"]
+    registry = MenuRankingRegistry(user_id=None, recipes=public_recipes,
                                    weather_context=safe_today_status(prefs.today_status))
     registry.searched_recipe_names.clear()
     safe_status = prefs.today_status if isinstance(prefs.today_status, dict) else {}
