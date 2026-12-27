@@ -330,7 +330,7 @@ class AgentController:
 
         # 营养分析
         try:
-            nutrition_md = self.nutrition_calculator.render_nutrition_markdown(plans, prefs.health_goal)
+            nutrition_md = self.nutrition_calculator.render_nutrition_markdown(plans, prefs.health_goal, prefs.people)
             self.agent.write_text.run(f"{self.output_dir}/nutrition_report.md", nutrition_md)
         except Exception as e:
             logger.exception(json.dumps({"event": "nutrition_report_failed"}, ensure_ascii=False))

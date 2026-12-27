@@ -605,7 +605,7 @@ def _persist_current_menu() -> None:
     controller.agent.write_text.run(
         f"{controller.output_dir}/nutrition_report.md",
         controller.nutrition_calculator.render_nutrition_markdown(
-            controller.current_day_plans, controller.current_prefs.health_goal
+            controller.current_day_plans, controller.current_prefs.health_goal, controller.current_prefs.people
         ),
     )
     if analysis["optimized_shopping"] is not None:

@@ -332,9 +332,10 @@ class NutritionCalculator:
             "suggestions": suggestions
         }
 
-    def render_nutrition_markdown(self, day_plans: List[DayPlan], goal: Optional[str] = None) -> str:
+    def render_nutrition_markdown(self, day_plans: List[DayPlan], goal: Optional[str] = None,
+                                  people: Optional[int] = None) -> str:
         """生成营养报告的 Markdown"""
-        nutrition_data = self.calculate_plan_nutrition(day_plans)
+        nutrition_data = self.calculate_plan_nutrition(day_plans, people)
         unknown_days = [day for day in nutrition_data if day.get("unknown_ingredients")]
 
         lines = ["## 🥗 营养分析\n"]
@@ -363,7 +364,7 @@ class NutritionCalculator:
         # 健康目标评估
         if goal and goal in self.GOAL_CONFIG:
             lines.append(f"### 🎯 健康目标：{goal}\n")
-            if unknown_days:
+            if unknown_days or not day_plans:
                 lines.append("- **目标评估：数据不足**，部分食材缺少营养数据，不能可靠判断是否达标。")
                 for day in unknown_days:
                     lines.append(
@@ -381,11 +382,12 @@ class NutritionCalculator:
                 total_nut.fat += day["total"]["fat"]
 
             # 平均每天
+            divisor = len(day_plans) * (people or 1)
             avg_nut = NutritionInfo(
-                calories=total_nut.calories / len(day_plans),
-                protein=total_nut.protein / len(day_plans),
-                carbs=total_nut.carbs / len(day_plans),
-                fat=total_nut.fat / len(day_plans)
+                calories=total_nut.calories / divisor,
+                protein=total_nut.protein / divisor,
+                carbs=total_nut.carbs / divisor,
+                fat=total_nut.fat / divisor
             )
 
             evaluation = self.evaluate_by_goal(avg_nut, goal)

@@ -74,3 +74,15 @@ def test_planned_nutrition_scales_known_servings_and_reports_unknown():
     meal.base_servings = None
     assert calculator.calculate_day_nutrition(day, 4)["total"].calories == 0
     assert calculator.unknown_ingredients(day, 4) == ["蒸蛋（基准人数未知）"]
+
+
+def test_markdown_uses_planned_servings_and_per_person_goal():
+    calculator = NutritionCalculator()
+    meal = Meal("蒸蛋", {"鸡蛋": "2个"}, ["蒸熟"], base_servings=2)
+    mealset = MealSet(meal)
+    day = DayPlan(1, mealset, mealset, mealset)
+    report = calculator.render_nutrition_markdown([day], "减脂", people=4)
+    assert "930" in report
+    assert "目标评估：数据不足" not in report
+    meal.base_servings = None
+    assert "目标评估：数据不足" in calculator.render_nutrition_markdown([day], "减脂", people=4)
