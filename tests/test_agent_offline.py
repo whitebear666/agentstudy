@@ -83,13 +83,13 @@ def test_recently_eaten_dishes_are_excluded_when_an_alternative_exists():
     assert [meal.name for meal in all_recent_fallback] == ["清蒸鱼"]
 
 
-def test_weekday_dinner_candidates_use_only_known_quick_recipes_with_fallback():
+def test_weekday_dinner_candidates_use_only_known_quick_recipes():
     quick = CandidateMeal(Meal("快手菜", {}, [], meta=RecipeMeta(cook_time_minutes=15)), {})
     slow = CandidateMeal(Meal("慢炖菜", {}, [], meta=RecipeMeta(cook_time_minutes=45)), {})
     unknown = CandidateMeal(Meal("时间未知", {}, [], meta=RecipeMeta()), {})
 
     assert GroceryMealAgent._weekday_dinner_candidates([slow, quick, unknown]) == [quick]
-    assert GroceryMealAgent._weekday_dinner_candidates([slow, unknown]) == [slow, unknown]
+    assert GroceryMealAgent._weekday_dinner_candidates([slow, unknown]) == []
 
 
 def test_dinner_schedule_uses_quick_pool_on_weekdays_and_regular_pool_on_weekends():
@@ -141,6 +141,7 @@ def test_expired_pantry_does_not_reduce_shopping():
 
 
 def test_agent_run_creates_outputs(tmp_path, monkeypatch):
+    monkeypatch.setenv("MEAL_AGENT_RECIPE_FILE", str(agent_module.ROOT / "data" / "recipes_tagged.json"))
     monkeypatch.setattr(agent_module, "ROOT", tmp_path)
     monkeypatch.setattr("tools.ROOT", tmp_path)
     monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "data" / "price_cache.json"))

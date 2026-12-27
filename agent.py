@@ -499,7 +499,7 @@ class GroceryMealAgent:
             if candidate.meal.meta.cook_time_minutes is not None
             and 0 < candidate.meal.meta.cook_time_minutes <= 20
         ]
-        return quick or candidates
+        return quick
 
     @staticmethod
     def _dinner_candidates_for_date(
@@ -510,12 +510,12 @@ class GroceryMealAgent:
         return weekday_candidates if dinner_date.weekday() < 5 else regular_candidates
 
     def _compose_dinner(self, prefs, candidates, used_names, shape, weekday):
-        result = self._compose_dinner_candidates(prefs, candidates, used_names, shape, weekday)
-        if weekday and mealset_total_time(result) > 20:
-            note = "未找到整餐20分钟内的工作日晚餐组合，已采用可用方案；时间为估算"
-            if note not in self.last_schedule_notes:
-                self.last_schedule_notes.append(note)
-        return result
+        if weekday:
+            candidates = [c for c in candidates if c.meal.meta.cook_time_minutes is not None
+                          and 0 < c.meal.meta.cook_time_minutes <= 20]
+            if not candidates:
+                raise ValueError("没有预计20分钟内可完成的工作日晚餐菜品，请调整规划日期")
+        return self._compose_dinner_candidates(prefs, candidates, used_names, shape, weekday)
 
     def _compose_dinner_candidates(self, prefs, candidates, used_names, shape, weekday):
         """工作日按整餐时间挑选；无可行组合时保留最短方案并提示。"""
@@ -682,13 +682,13 @@ class GroceryMealAgent:
         planning_start = self.planning_start or date.today()
         has_weekday = any((planning_start + timedelta(days=i)).weekday() < 5 for i in range(prefs.days))
         if has_weekday:
-            self.last_schedule_notes.append("工作日晚餐优先限于20分钟内，周末放宽")
+            self.last_schedule_notes.append("工作日晚餐仅推荐单菜预计20分钟内的菜品，整餐时间另行估算；周末放宽")
         if has_weekday and not any(
             candidate.meal.meta.cook_time_minutes is not None
             and 0 < candidate.meal.meta.cook_time_minutes <= 20
             for candidate in dinner_candidates
         ):
-            self.last_schedule_notes.append("没有标注为20分钟内的晚餐菜品，工作日晚餐已回退完整候选池")
+            self.last_schedule_notes.append("没有预计20分钟内的工作日晚餐候选")
 
         day_plans: List[DayPlan] = []
         used_names: set[str] = set()

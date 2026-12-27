@@ -1,4 +1,4 @@
-from datetime import date
+import pytest
 
 from agent import GroceryMealAgent
 from models import Meal, MealSet, RecipeMeta, UserPrefs
@@ -19,16 +19,15 @@ def test_weather_and_time_change_candidate_order():
     assert agent._prefer_by_today_status([plain, light], {"time_limit": 20, "energy": "low"})[0] == light
 
 
-def test_weekday_dinner_uses_whole_meal_time_and_warns_if_unavoidable():
+def test_weekday_dinner_filters_each_dish_not_parallel_total():
     agent = GroceryMealAgent(seed=42)
     slow, fast = meal("慢菜", 40), meal("快菜", 10)
     agent.composer.compose_mealset = lambda **kw: MealSet(kw["candidates"][0].meal)
     candidates = [CandidateMeal(m, {}) for m in (slow, fast)]
-    result = agent._compose_dinner(UserPrefs(), candidates, set(), {}, True)
-    assert result.main == fast
-    agent._compose_dinner(UserPrefs(), candidates[:1], set(), {}, True)
-    assert any("整餐20分钟" in note for note in agent.last_schedule_notes)
-    assert agent._dinner_candidates_for_date(date(2026, 12, 26), [], candidates) == candidates
+    assert agent._compose_dinner(UserPrefs(), candidates, set(), {}, True).main == fast
+    with pytest.raises(ValueError, match="20分钟"):
+        agent._compose_dinner(UserPrefs(), candidates[:1], set(), {}, True)
+    assert agent._compose_dinner(UserPrefs(), candidates[:1], set(), {}, False).main == slow
 
 
 def test_time_requirement_needs_actual_time_or_explicit_warning():
@@ -56,12 +55,3 @@ def test_time_warnings_reset_for_each_plan():
     assert all(w["day"] == 1 and w["minutes"] > w["limit"] for w in agent.last_time_warnings)
     agent.plan(UserPrefs(days=1), pantry_data={})
     assert agent.last_time_warnings == []
-
-
-def test_weekday_dinner_warns_when_structure_search_falls_back():
-    agent = GroceryMealAgent(seed=42)
-    slow = meal("慢菜", 40)
-    agent.composer.compose_mealset = lambda **kw: MealSet(kw["candidates"][0].meal)
-    result = agent._compose_dinner(UserPrefs(dish_count=3), [CandidateMeal(slow, {})], set(), {}, True)
-    assert result.main == slow
-    assert any("整餐20分钟" in note for note in agent.last_schedule_notes)
