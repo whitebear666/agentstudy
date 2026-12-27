@@ -2,6 +2,31 @@ import pytest
 
 import database
 from app.agent import replay
+from app.agent.tools import AgentToolRegistry
+from models import Meal
+
+
+def test_explicit_read_only_verification_checks_summaries():
+    registry = AgentToolRegistry(None, recipes=[Meal("蒸蛋", {"鸡蛋": "2个"}, ["蒸熟"])])
+    trace = [{"node": "tool_call", "tool_name": "get_recipe", "status": "ok",
+              "result_summary": {"found": True, "ingredient_count": 1, "step_count": 1}}]
+    inputs = [{"name": "get_recipe", "arguments": {"name": "蒸蛋"}}]
+    assert replay.verify_tool_summaries(trace, inputs, registry) == [{"tool": "get_recipe", "status": "match"}]
+    trace[0]["result_summary"]["step_count"] = 2
+    assert replay.verify_tool_summaries(trace, inputs, registry)[0]["status"] == "mismatch"
+    del trace[0]["result_summary"]
+    assert replay.verify_tool_summaries(trace, inputs, registry)[0]["status"] == "unverified"
+
+
+@pytest.mark.parametrize("name", ["get_pantry", "get_meal_history", "record_feedback"])
+def test_verification_rejects_private_or_write_tools_before_execution(name):
+    class Registry:
+        def call(self, *args):
+            pytest.fail("不应执行")
+
+    trace = [{"node": "tool_call", "tool_name": name, "status": "ok"}]
+    with pytest.raises(ValueError):
+        replay.verify_tool_summaries(trace, [{"name": name, "arguments": {}}], Registry())
 
 
 def test_replay_command_plays_only_safe_steps(tmp_path, monkeypatch, capsys):
