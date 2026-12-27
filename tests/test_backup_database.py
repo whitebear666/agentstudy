@@ -6,8 +6,26 @@ import stat
 
 import pytest
 
+import database
 from scripts import backup_database as backup_module
 from scripts.backup_database import backup_database
+
+
+def test_backup_restores_private_recipe_servings_and_cascade(tmp_path, monkeypatch):
+    source = tmp_path / "live.db"
+    snapshot = tmp_path / "snapshot.db"
+    monkeypatch.setattr(database, "DB_PATH", source)
+    database.initialize_database()
+    user = database.create_user("backup@example.test", "hashed-password")
+    database.save_recipe_servings(user["id"], "蒸蛋", 4)
+    backup_database(source, snapshot)
+
+    monkeypatch.setattr(database, "DB_PATH", snapshot)
+    database.initialize_database()
+    assert database.list_recipe_servings(user["id"]) == {"蒸蛋": 4}
+    with database.connection_scope() as db:
+        db.execute("DELETE FROM users WHERE id=?", (user["id"],))
+    assert database.list_recipe_servings(user["id"]) == {}
 
 
 def test_online_backup_includes_committed_wal_data_and_passes_integrity(tmp_path):
