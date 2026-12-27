@@ -75,7 +75,7 @@ TOOL_DEFINITIONS: Dict[str, Dict[str, Any]] = {
         "output_schema": {"type": "object", "required": ["recipe_names", "days"]},
     },
     "get_weather": {
-        "permission": "read", "description": "读取阶段三的明确标记模拟天气。",
+        "permission": "read", "description": "读取本次请求提供的天气；缺失时返回明确标记的模拟天气，不查询位置。",
         "input_schema": {"type": "object", "properties": {}, "additionalProperties": False},
         "output_schema": {"type": "object", "required": ["source", "temperature_c"]},
     },
@@ -102,11 +102,13 @@ class AgentToolRegistry:
         recipes: Optional[List[Meal]] = None,
         nutrition: Optional[NutritionCalculator] = None,
         shopping_optimizer: Optional[ShoppingListOptimizer] = None,
+        weather_context: Optional[Dict[str, Any]] = None,
     ):
         self.user_id = user_id
         self.recipes = recipes if recipes is not None else GroceryMealAgent().recipe_db
         self.nutrition = nutrition or NutritionCalculator()
         self.shopping_optimizer = shopping_optimizer or ShoppingListOptimizer()
+        self.weather_context = weather_context or {}
         self.searched_recipe_names: set[str] = set()
         self._functions = {
             "get_pantry": self.get_pantry,
@@ -266,8 +268,14 @@ class AgentToolRegistry:
             raise AgentToolError("days 必须为1到90的整数")
         return {"recipe_names": database.recent_menu_recipe_names(self.user_id, days), "days": days}
 
-    @staticmethod
-    def get_weather() -> Dict[str, Any]:
+    def get_weather(self) -> Dict[str, Any]:
+        """优先使用本次请求提供的天气，不主动查询城市或设备位置。"""
+        category = self.weather_context.get("weather")
+        temperature = self.weather_context.get("temperature_c")
+        if (category in ("clear", "cloudy", "rain", "snow", "storm")
+                and type(temperature) in (int, float) and math.isfinite(temperature)
+                and -80 <= temperature <= 65):
+            return {"source": "request_context", "temperature_c": temperature, "category": category}
         return get_mock_environment()
 
     def record_feedback(self, dish_id: str, verdict: str) -> Dict[str, str]:

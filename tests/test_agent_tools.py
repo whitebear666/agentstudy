@@ -6,6 +6,16 @@ from app.agent.tools import AgentToolError, AgentToolRegistry, TOOL_DEFINITIONS
 from models import Meal, RecipeMeta
 
 
+def test_weather_uses_bounded_request_context_without_network():
+    registry = AgentToolRegistry(user_id=None, recipes=[],
+                                 weather_context={"weather": "rain", "temperature_c": 12})
+    assert registry.call("get_weather", {}) == {
+        "source": "request_context", "temperature_c": 12, "category": "rain",
+    }
+    registry.weather_context = {"weather": "rain", "temperature_c": float("nan")}
+    assert registry.call("get_weather", {})["source"] == "mock"
+
+
 @pytest.fixture
 def tool_db(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "agent-tools.db")

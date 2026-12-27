@@ -64,7 +64,8 @@ def safe_today_status(status: Any) -> Dict[str, Any]:
 
 def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
-    registry = MenuRankingRegistry(user_id=None, recipes=agent.recipe_db)
+    registry = MenuRankingRegistry(user_id=None, recipes=agent.recipe_db,
+                                   weather_context=safe_today_status(prefs.today_status))
     registry.searched_recipe_names.clear()
     safe_status = prefs.today_status if isinstance(prefs.today_status, dict) else {}
     context = {
@@ -87,11 +88,12 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         "可将同一菜名用于多个餐次；若确有必要再搜索一次。最终必须只返回 JSON："
         "{\"rankings\":{\"breakfast\":[菜名],\"lunch\":[菜名],\"dinner\":[菜名]}}。"
         "列表按推荐优先级排列，只能使用工具实际返回的菜名，不得编造。"
+        "如需要可调用 get_weather 读取本次天气；模拟天气不能视为实时天气。"
         "每次搜索 limit 不超过10；最多每类10个，优先符合当前状态与时间；最终本地规则还会检查忌口、餐次和菜单结构。"
         "当前偏好上下文：" + json.dumps(context, ensure_ascii=False)
     )
     loop = AgentToolLoop(
-        client, registry, allowed_tools=["search_recipes"], max_steps=4,
+        client, registry, allowed_tools=["search_recipes", "get_weather"], max_steps=4,
         max_total_tokens=8000, timeout_seconds=35,
     )
     try:
