@@ -10,13 +10,17 @@ def test_case_digest_is_independent_of_checkout_line_endings():
 
 
 def test_comparison_rejects_different_cases_and_preserves_missing_metrics():
-    before = {"cases_sha256": "a", "seed": 1, "metrics": {"budget": {"rate": None, "denominator": 0}}}
-    after = {"cases_sha256": "a", "seed": 1, "metrics": {"budget": {"rate": 0.5, "denominator": 2}}}
+    before = {"cases_sha256": "a", "seed": 1, "planning_start": "2026-12-21", "metrics": {"budget": {"rate": None, "denominator": 0}}}
+    after = {"cases_sha256": "a", "seed": 1, "planning_start": "2026-12-21", "metrics": {"budget": {"rate": 0.5, "denominator": 2}}}
     assert compare_reports(before, after)["budget"]["delta"] is None
     with pytest.raises(ValueError):
         compare_reports(before, {**after, "seed": 2})
     with pytest.raises(ValueError):
         compare_reports(before, {**after, "selected_case_ids": ["one"]})
+    with pytest.raises(ValueError):
+        compare_reports(before, {**after, "planning_start": "2026-12-22"})
+    with pytest.raises(ValueError):
+        compare_reports({"seed": 1}, {"seed": 1})
 
 
 def test_case_selection_preserves_order_and_rejects_unknown_ids():

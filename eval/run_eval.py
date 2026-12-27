@@ -51,8 +51,10 @@ def compare_reports(baseline, current):
     """Compare only metrics with evidence in both reports."""
     if (baseline.get("cases_sha256") != current.get("cases_sha256")
             or baseline.get("seed") != current.get("seed")
-            or baseline.get("selected_case_ids") != current.get("selected_case_ids")):
-        raise ValueError("用例版本或随机种子不同，不能直接比较")
+            or baseline.get("selected_case_ids") != current.get("selected_case_ids")
+            or not baseline.get("planning_start")
+            or baseline.get("planning_start") != current.get("planning_start")):
+        raise ValueError("用例版本、随机种子或规划日期不同或缺失，不能直接比较")
     result = {}
     for name, metric in current.get("metrics", {}).items():
         previous = baseline.get("metrics", {}).get(name, {})
@@ -428,7 +430,8 @@ def main():
         cases = select_cases(cases, args.case)
     except ValueError as exc:
         raise SystemExit(str(exc)) from exc
-    identity = {"seed": args.seed, "cases_sha256": cases_digest(CASES.read_bytes()),
+    identity = {"seed": args.seed, "planning_start": args.start_date.isoformat(),
+                "cases_sha256": cases_digest(CASES.read_bytes()),
                 "selected_case_ids": [c["id"] for c in cases]}
     previous = None
     if args.compare:
@@ -441,8 +444,7 @@ def main():
             compare_reports(previous, identity)
         except ValueError as exc:
             raise SystemExit(str(exc)) from exc
-    identity.update({"planning_start": args.start_date.isoformat(),
-                     "catalog_sha256": catalog_digest(GroceryMealAgent(seed=args.seed).recipe_db),
+    identity.update({"catalog_sha256": catalog_digest(GroceryMealAgent(seed=args.seed).recipe_db),
                      "model_identity": model_identity(args.mode)})
     results = [evaluate_case(c, args.seed, args.mode, args.start_date) for c in cases]
     totals = defaultdict(lambda: [0, 0])
