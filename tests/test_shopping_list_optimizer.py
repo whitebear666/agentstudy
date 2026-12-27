@@ -2,7 +2,7 @@ from __future__ import annotations
 
 
 from skills.shopping_list_optimizer import ShoppingListOptimizer
-from skills.price_fetcher import PriceFetcher
+from skills.price_fetcher import PriceFetcher, PriceInfo
 from skills.ingredient_normalizer import normalize_shopping
 
 
@@ -76,3 +76,19 @@ def test_replacement_estimate_uses_same_recipe_quantity(tmp_path, monkeypatch):
 
     assert optimizer.estimate_cost("鸡肉", 100, "g") == 3.6
     assert optimizer.estimate_cost("鸡肉", 500, "g") == 18.0
+
+
+def test_price_conversion_uses_quote_unit_in_both_directions():
+    optimizer = ShoppingListOptimizer()
+    per_kg = PriceInfo(20, "公斤", "user", "")
+    per_liang = PriceInfo(3, "两", "user", "")
+    assert optimizer._estimate_item_price("鸡肉", 250, "克", per_kg)[0] == 5
+    assert optimizer._estimate_item_price("鸡肉", 1, "斤", per_kg)[0] == 10
+    assert optimizer._estimate_item_price("鸡肉", 0.5, "公斤", per_liang)[0] == 30
+
+
+def test_unknown_piece_weight_is_not_reported_as_complete():
+    optimizer = ShoppingListOptimizer()
+    price = PriceInfo(10, "斤", "user", "")
+    _, note = optimizer._estimate_item_price("未知果实", 2, "个", price)
+    assert "粗略" in note

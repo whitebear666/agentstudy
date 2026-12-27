@@ -77,24 +77,25 @@ class ShoppingListOptimizer:
     def _estimate_item_price(self, ingredient: str, quantity: float, unit: str, price_info: PriceInfo) -> Tuple[float, str]:
         """将菜谱用量换算到参考价单位；无法换算时明确标记粗略估算。"""
         price_unit = price_info.unit.strip()
-        unit_aliases = {"克": "g", "公斤": "kg", "斤": "斤", "两": "两"}
+        unit_aliases = {"克": "g", "千克": "kg", "公斤": "kg", "斤": "斤", "两": "两"}
         quantity_unit = unit_aliases.get(unit, unit)
         price_unit = unit_aliases.get(price_unit, price_unit)
 
+        grams_per_unit = {"g": 1, "kg": 1000, "斤": 500, "两": 50}
+        if price_unit in grams_per_unit and quantity_unit in grams_per_unit:
+            if price_unit == quantity_unit:
+                return price_info.price * quantity, f"按{price_unit}计价"
+            amount = quantity * grams_per_unit[quantity_unit] / grams_per_unit[price_unit]
+            return price_info.price * amount, f"按{price_unit}价换算{quantity_unit}"
+
         if price_unit == "斤":
-            if quantity_unit == "g":
-                return price_info.price * quantity / 500, "按斤价换算克数"
-            if quantity_unit == "kg":
-                return price_info.price * quantity * 2, "按斤价换算公斤"
-            if quantity_unit == "斤":
-                return price_info.price * quantity, "按斤计价"
-            if quantity_unit == "两":
-                return price_info.price * quantity / 10, "按斤价换算两"
             if quantity_unit in {"个", "只", "根"}:
                 weight = next(
                     (grams for name, grams in self.PIECE_WEIGHT_G.items() if name in ingredient),
-                    100,
+                    None,
                 )
+                if weight is None:
+                    return price_info.price * quantity, "单件重量未知，按参考价粗略估算"
                 return price_info.price * quantity * weight / 500, f"按每{quantity_unit}约{weight}克换算"
             return price_info.price * quantity, "按参考价单位粗略估算"
 
