@@ -89,6 +89,8 @@ npm run build
 .venv\Scripts\python.exe -m app.agent.replay 123
 ```
 
+公开只读工具摘要可用 `--verify-inputs <本地参数JSON>` 显式核对；不会重放账号操作或模型决策。格式与限制见 [ADR 0001](docs/adr/0001-privacy-safe-agent-trace.md)。
+
 Linux / Nginx 部署见 [docs/DEPLOY.md](docs/DEPLOY.md)，项目结构和学习路线见 [docs/PROJECT_GUIDE.md](docs/PROJECT_GUIDE.md)。
 剩余人工审核和真实环境验收步骤见 [docs/ACCEPTANCE_CHECKLIST.md](docs/ACCEPTANCE_CHECKLIST.md)。
 各阶段交付与限制见 [阶段交付报告](docs/DELIVERY_REPORT.md)。
