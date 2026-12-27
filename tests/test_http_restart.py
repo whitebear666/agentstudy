@@ -71,5 +71,8 @@ def test_http_session_and_preferences_survive_process_restart(tmp_path, monkeypa
         profile, _ = request(base, "/api/profile", cookie=cookie)
         assert restored == user
         assert profile["profile"]["cuisine"] == "家常"
-        request(base, "/api/chat", "POST", {"message": "查看冰箱"}, cookie)
+        reply, _ = request(base, "/api/chat", "POST", {"message": "查看偏好"}, cookie)
+        prefs = json.loads(reply["reply"].split("\n", 1)[1])
+        assert prefs["people"] == 4
+        assert prefs["avoid"] == ["香菜"]
     assert database.load_agent_session(user["user"]["id"])["prefs"]["people"] == 4

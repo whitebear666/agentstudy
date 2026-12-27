@@ -527,6 +527,9 @@ class AgentController:
         self.agent.last_tool_usage = None
         self.agent.last_tool_trace = []
 
+        if text in ("当前偏好", "查看偏好", "查看我的偏好", "查看我记住的内容", "查看参数"):
+            return self.show_prefs()
+
         # ========== 清空冰箱：最高优先级 ==========
         if text in ["清空冰箱", "清空库存", "重置冰箱", "重置库存", "清空"]:
             self.pantry.clear_all()
