@@ -13,6 +13,7 @@ from __future__ import annotations
 from typing import Any, Dict, List
 
 from skills.meal_classifier import MealClassifierSkill
+from skills.ingredient_normalizer import matches_avoid
 
 
 class MenuQualityAgent:
@@ -44,7 +45,7 @@ class MenuQualityAgent:
                 for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras):
                     if meal is None:
                         continue
-                    if any(term in meal.name or any(term in name for name in meal.ingredients) for term in avoid):
+                    if matches_avoid(meal.name, meal.ingredients, avoid):
                         raise ValueError("菜单包含忌口食材")
                     if not meal.name.strip() or not meal.ingredients or not meal.steps:
                         raise ValueError(f"菜品信息不完整：{meal.name or '未命名菜品'}")

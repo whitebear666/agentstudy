@@ -22,6 +22,23 @@ def _load_rules() -> tuple[Dict[str, str], set[str], list[re.Pattern[str]]]:
 
 
 ALIASES, NON_INGREDIENTS, NON_INGREDIENT_PATTERNS = _load_rules()
+_ALIAS_LOOKUP = {key.casefold(): value.casefold() for key, value in ALIASES.items()}
+_ALIAS_PATTERN = re.compile("|".join(re.escape(key) for key in sorted(_ALIAS_LOOKUP, key=len, reverse=True)))
+
+
+def matches_avoid(name: str, ingredients: Dict[str, str], avoid) -> bool:
+    """匹配菜名和食材中的直接名称及已知别名，不推断隐含过敏原。"""
+    def canonicalize(value):
+        value = str(value).strip().casefold()
+        return _ALIAS_PATTERN.sub(lambda match: _ALIAS_LOOKUP[match.group()], value) if _ALIAS_LOOKUP else value
+
+    names = [str(name).casefold(), *(str(key).casefold() for key in ingredients)]
+    normalized = [canonicalize(value) for value in names]
+    for term in avoid or ():
+        raw = str(term).strip().casefold()
+        if raw and (any(raw in value for value in names) or any(canonicalize(raw) in value for value in normalized)):
+            return True
+    return False
 
 
 def normalize_shopping(items: Dict[str, str]) -> Dict[str, str]:

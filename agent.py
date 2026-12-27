@@ -24,6 +24,7 @@ from models import UserPrefs, Meal, DayPlan, MealSet
 from tools import ROOT, ReadJsonTool, WriteJsonTool, WriteTextTool
 from skills.meal_composer import MealComposerSkill, CandidateMeal
 from skills.cooking_profile import build_mealset_timeline, build_recipe_meta, mealset_total_time, stars
+from skills.ingredient_normalizer import matches_avoid
 from skills.recipe_quality import clean_recipe_object, pantry_expiry_priority, pantry_match_score
 from skills.ingredient_normalizer import normalize_shopping
 
@@ -258,15 +259,7 @@ class GroceryMealAgent:
     def _filter_recipes(self, avoid: List[str] | None) -> List[Meal]:
         if not avoid:
             return self.recipe_db
-        avoid_terms = [item.strip() for item in avoid if str(item).strip()]
-        ok = []
-        for r in self.recipe_db:
-            if any(term in r.name for term in avoid_terms):
-                continue
-            if any(any(term in ingredient for term in avoid_terms) for ingredient in r.ingredients.keys()):
-                continue
-            ok.append(r)
-        return ok
+        return [recipe for recipe in self.recipe_db if not matches_avoid(recipe.name, recipe.ingredients, avoid)]
 
     def _prefer_by_style(self, meals: List[Meal], style: Optional[str]) -> List[Meal]:
         """
@@ -564,10 +557,7 @@ class GroceryMealAgent:
 
         meals = self._filter_recipes(prefs.avoid)
         if not meals:
-            meals = [meal for meal in DEFAULT_RECIPE_DB if not any(
-                term.strip() and (term.strip() in meal.name or any(term.strip() in key for key in meal.ingredients))
-                for term in (prefs.avoid or [])
-            )]
+            meals = [meal for meal in DEFAULT_RECIPE_DB if not matches_avoid(meal.name, meal.ingredients, prefs.avoid)]
         if not meals:
             raise ValueError("没有符合忌口要求的菜谱，请调整条件或补充菜谱")
 

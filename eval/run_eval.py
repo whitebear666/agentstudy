@@ -18,7 +18,7 @@ from agent import GroceryMealAgent
 from models import UserPrefs
 from scripts.check_eval_case_review import check_review
 from skills.ingredient_normalizer import (
-    ALIASES, NON_INGREDIENTS, NON_INGREDIENT_PATTERNS, normalize_shopping,
+    ALIASES, NON_INGREDIENTS, NON_INGREDIENT_PATTERNS, normalize_shopping, matches_avoid,
 )
 from skills.meal_classifier import MealClassifierSkill
 from skills.budget_enforcer import BudgetEnforcerSkill
@@ -166,8 +166,7 @@ def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, sched
     """逐条核验可观测约束；无证据的软偏好不冒充通过。"""
     meals = [m for day in plans for kind in MEALS for m in dishes(getattr(day, kind))]
     classifier = MealClassifierSkill()
-    avoid_ok = not any(term in m.name or any(term in k for k in m.ingredients)
-                       for m in meals for term in (prefs.avoid or []))
+    avoid_ok = not any(matches_avoid(m.name, m.ingredients, prefs.avoid) for m in meals)
     clean = normalize_shopping(shopping)
     known_spice = [spicy_level(m.tags or {}) for m in meals]
     nutrition = NutritionCalculator()
@@ -327,7 +326,7 @@ def evaluate_case(case, seed, mode="local", planning_start=None):
                 counts["structure"][0] += structure_matches(getattr(day, kind), prefs, classifier)
                 counts["structure"][1] += 1
     avoid = prefs.avoid or []
-    violations = sum(any(term in m.name or any(term in k for k in m.ingredients) for term in avoid) for m in all_dishes)
+    violations = sum(matches_avoid(m.name, m.ingredients, avoid) for m in all_dishes)
     if avoid:
         counts["avoid_menus"] = [int(violations > 0), 1]
     # Keep regression fixtures separate from measured planner output.
