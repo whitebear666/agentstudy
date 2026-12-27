@@ -10,6 +10,25 @@ import database
 from mcp.shared.memory import create_connected_server_and_client_session
 
 
+def test_readonly_plan_does_not_write_price_cache(tmp_path, monkeypatch):
+    from skills.price_fetcher import PriceFetcher
+
+    cache = tmp_path / "prices.json"
+    cache.write_text('{}', encoding="utf-8")
+    monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(cache))
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "meal.db")
+    database.initialize_database()
+    user = database.create_user("readonly@example.test", "hash")
+    monkeypatch.setenv("MEAL_AGENT_MCP_SESSION_TOKEN", database.issue_session(user["id"]))
+    monkeypatch.setenv("MEAL_AGENT_LLM_MENU_PROPOSAL", "0")
+    result = mcp_server.plan_menu(days=1, budget=1000)
+    assert "days" in result
+    from app.agent.tools import AgentToolRegistry
+
+    AgentToolRegistry(user_id=user["id"]).call("check_budget", {"shopping_list": {"鸡蛋": "2个"}, "budget": 20})
+    assert cache.read_text(encoding="utf-8") == '{}'
+
+
 def test_search_and_recipe_detail_are_read_only_recipe_tools(tmp_path, monkeypatch):
     monkeypatch.setattr(database, "DB_PATH", tmp_path / "meal.db")
     database.initialize_database()
@@ -137,7 +156,7 @@ def test_plan_menu_uses_authenticated_pantry_without_persisting_artifacts(tmp_pa
     calls = {}
 
     class FakeAgent:
-        def run(self, prefs, save_output, pantry_data):
+        def run(self, prefs, save_output, pantry_data, shopping_optimizer):
             calls.update({"days": prefs.days, "save_output": save_output, "pantry": pantry_data})
             meal_set = SimpleNamespace(main=SimpleNamespace(name="番茄炒蛋"), side=None, staple=None, soup=None, extras=[])
             plan = SimpleNamespace(day_index=1, breakfast=meal_set, lunch=meal_set, dinner=meal_set)

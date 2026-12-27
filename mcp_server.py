@@ -162,7 +162,12 @@ def plan_menu(people: int = 2, days: int = 7, budget: float | None = None, avoid
     prefs = UserPrefs(people=people, days=days, budget=budget, avoid=avoid or None)
     pantry = {item["name"]: item for item in database.list_pantry(user["id"])}
     try:
-        plans, shopping = GroceryMealAgent().run(prefs, save_output=False, pantry_data=pantry)
+        from skills.price_fetcher import PriceFetcher
+        from skills.shopping_list_optimizer import ShoppingListOptimizer
+
+        optimizer = ShoppingListOptimizer(PriceFetcher(persist_cache=False))
+        plans, shopping = GroceryMealAgent().run(prefs, save_output=False, pantry_data=pantry,
+                                                shopping_optimizer=optimizer)
     except Exception as exc:
         database.add_mcp_audit_event(user["id"], "plan_menu", "read", "error")
         return {"error": f"菜单规划失败（{type(exc).__name__}），请稍后重试"}

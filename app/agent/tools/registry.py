@@ -20,6 +20,7 @@ from models import Meal
 from skills.environment_context import get_mock_environment
 from skills.nutrition_calculator import NutritionCalculator
 from skills.shopping_list_optimizer import ShoppingListOptimizer
+from skills.price_fetcher import PriceFetcher
 
 
 class AgentToolError(ValueError):
@@ -107,7 +108,9 @@ class AgentToolRegistry:
         self.user_id = user_id
         self.recipes = recipes if recipes is not None else GroceryMealAgent().recipe_db
         self.nutrition = nutrition or NutritionCalculator()
-        self.shopping_optimizer = shopping_optimizer or ShoppingListOptimizer()
+        self.shopping_optimizer = shopping_optimizer or ShoppingListOptimizer(
+            PriceFetcher(persist_cache=False)
+        )
         self.weather_context = weather_context or {}
         self.searched_recipe_names: set[str] = set()
         self._functions = {
