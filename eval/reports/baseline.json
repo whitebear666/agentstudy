@@ -1,0 +1,1134 @@
+{
+  "seed": 42,
+  "mode": "local",
+  "cases_sha256": "40747323b07c41eb12da0a129e175323b40c6a676de74e01c45dc9dfa14ba25e",
+  "metrics": {
+    "breakfast_appropriate": {
+      "numerator": 170,
+      "denominator": 170,
+      "rate": 1.0
+    },
+    "shopping_pollution": {
+      "numerator": 160,
+      "denominator": 4147,
+      "rate": 0.0386
+    },
+    "shopping_duplicates": {
+      "numerator": 81,
+      "denominator": 4147,
+      "rate": 0.0195
+    },
+    "avoid_menus": {
+      "numerator": 0,
+      "denominator": 5,
+      "rate": 0.0
+    },
+    "structure": {
+      "numerator": 0,
+      "denominator": 6,
+      "rate": 0.0
+    }
+  },
+  "average_seconds": 0.017004878048780488,
+  "model_tokens": 0,
+  "results": [
+    {
+      "id": "p1-d1-budget-tight",
+      "seconds": 0.0113,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p2-d1-budget-mid",
+      "seconds": 0.0109,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p4-d1-budget-wide",
+      "seconds": 0.0107,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p1-d3-budget-mid",
+      "seconds": 0.0204,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p2-d3-budget-tight",
+      "seconds": 0.0205,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p4-d3-budget-wide",
+      "seconds": 0.0204,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p1-d7-budget-mid",
+      "seconds": 0.038,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          14,
+          14
+        ],
+        "shopping_pollution": [
+          8,
+          282
+        ],
+        "shopping_duplicates": [
+          4,
+          282
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 7,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p2-d7-budget-mid",
+      "seconds": 0.0419,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          14,
+          14
+        ],
+        "shopping_pollution": [
+          8,
+          282
+        ],
+        "shopping_duplicates": [
+          4,
+          282
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 7,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "p4-d7-budget-wide",
+      "seconds": 0.0408,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          14,
+          14
+        ],
+        "shopping_pollution": [
+          8,
+          282
+        ],
+        "shopping_duplicates": [
+          4,
+          282
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 7,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "budget-tight-p2-d3",
+      "seconds": 0.0211,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "budget-medium-p2-d3",
+      "seconds": 0.0203,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "budget-wide-p2-d3",
+      "seconds": 0.0208,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "avoid-cilantro",
+      "seconds": 0.0119,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "avoid_menus": [
+          0,
+          1
+        ],
+        "shopping_pollution": [
+          3,
+          61
+        ],
+        "shopping_duplicates": [
+          2,
+          61
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "avoid-peanut",
+      "seconds": 0.0123,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "avoid_menus": [
+          0,
+          1
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "avoid-seafood",
+      "seconds": 0.0256,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "avoid_menus": [
+          0,
+          1
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "avoid-pork",
+      "seconds": 0.0115,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "avoid_menus": [
+          0,
+          1
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "taste-light",
+      "seconds": 0.0118,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          78
+        ],
+        "shopping_duplicates": [
+          2,
+          78
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "taste-light-known-spicy-regression",
+      "seconds": 0.0116,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          78
+        ],
+        "shopping_duplicates": [
+          2,
+          78
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "taste-bold",
+      "seconds": 0.011,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          64
+        ],
+        "shopping_duplicates": [
+          2,
+          64
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "health-weight-loss",
+      "seconds": 0.0138,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          78
+        ],
+        "shopping_duplicates": [
+          2,
+          78
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "health-muscle-gain",
+      "seconds": 0.0134,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          66
+        ],
+        "shopping_duplicates": [
+          2,
+          66
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "health-maintenance",
+      "seconds": 0.0227,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "health-no-goal",
+      "seconds": 0.0116,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "pantry-empty",
+      "seconds": 0.0116,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "pantry-expiring-tofu",
+      "seconds": 0.0124,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "pantry-expiring-eggs",
+      "seconds": 0.0113,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          66
+        ],
+        "shopping_duplicates": [
+          2,
+          66
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "pantry-stock-no-clear-mode",
+      "seconds": 0.0117,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          61
+        ],
+        "shopping_duplicates": [
+          2,
+          61
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "pantry-only-stock",
+      "seconds": 0.0116,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          3,
+          61
+        ],
+        "shopping_duplicates": [
+          2,
+          61
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "structure-one-meat-one-veg",
+      "seconds": 0.0114,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "structure": [
+          0,
+          2
+        ],
+        "shopping_pollution": [
+          3,
+          55
+        ],
+        "shopping_duplicates": [
+          2,
+          55
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "structure-two-meat-two-veg",
+      "seconds": 0.0118,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "structure": [
+          0,
+          2
+        ],
+        "shopping_pollution": [
+          3,
+          59
+        ],
+        "shopping_duplicates": [
+          2,
+          59
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "structure-three-veg",
+      "seconds": 0.0118,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "structure": [
+          0,
+          2
+        ],
+        "shopping_pollution": [
+          1,
+          44
+        ],
+        "shopping_duplicates": [
+          0,
+          44
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "breakfast-category",
+      "seconds": 0.0211,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "breakfast-no-high-calorie-anomaly",
+      "seconds": 0.0133,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          78
+        ],
+        "shopping_duplicates": [
+          2,
+          78
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "nutrition-daily-sanity",
+      "seconds": 0.0121,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "shopping-no-equipment",
+      "seconds": 0.011,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          0,
+          1
+        ],
+        "shopping_duplicates": [
+          0,
+          1
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "shopping-no-water-or-url",
+      "seconds": 0.0116,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          0,
+          0
+        ],
+        "shopping_duplicates": [
+          0,
+          0
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "shopping-synonym-salt",
+      "seconds": 0.012,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          0,
+          1
+        ],
+        "shopping_duplicates": [
+          0,
+          1
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "shopping-valid-ingredient-names",
+      "seconds": 0.023,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          6,
+          6
+        ],
+        "shopping_pollution": [
+          4,
+          142
+        ],
+        "shopping_duplicates": [
+          2,
+          142
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 3,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "avoid-and-pantry-conflict",
+      "seconds": 0.0112,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "avoid_menus": [
+          0,
+          1
+        ],
+        "shopping_pollution": [
+          3,
+          68
+        ],
+        "shopping_duplicates": [
+          1,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "long-plan-indexes",
+      "seconds": 0.0417,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          14,
+          14
+        ],
+        "shopping_pollution": [
+          8,
+          282
+        ],
+        "shopping_duplicates": [
+          4,
+          282
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 7,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    },
+    {
+      "id": "missing-nutrition-data",
+      "seconds": 0.0123,
+      "tokens": 0,
+      "counts": {
+        "breakfast_appropriate": [
+          2,
+          2
+        ],
+        "shopping_pollution": [
+          4,
+          68
+        ],
+        "shopping_duplicates": [
+          2,
+          68
+        ]
+      },
+      "checks": {
+        "days": true,
+        "nonempty": true
+      },
+      "unknown_nutrition_days": 1,
+      "calorie_deviation": [],
+      "estimated_cost": null
+    }
+  ]
+}

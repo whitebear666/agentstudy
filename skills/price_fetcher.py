@@ -13,10 +13,13 @@
 from __future__ import annotations
 
 import json
-import random
+import logging
 from datetime import datetime, timedelta
 from typing import Dict, Optional, List, Tuple, Callable
 from dataclasses import dataclass, asdict
+from tools import ROOT
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -36,7 +39,7 @@ class PriceFetcher:
     后续可升级为真实爬虫
     """
 
-    CACHE_FILE = "data/price_cache.json"
+    CACHE_FILE = str(ROOT / "data" / "price_cache.json")
     CACHE_EXPIRE_HOURS = 168  # 7天
 
     # 模拟价格数据（元/单位）
@@ -51,7 +54,7 @@ class PriceFetcher:
         "金针菇": (8.0, "斤"), "木耳": (8.0, "斤"), "玉米": (4.0, "根"),
 
         # 肉蛋类
-        "猪肉": (28.0, "斤"), "牛肉": (55.0, "斤"), "羊肉": (60.0, "斤"), "鸡肉": (18.0, "斤"),
+        "猪肉": (28.0, "斤"), "瘦肉": (26.0, "斤"), "牛肉": (55.0, "斤"), "羊肉": (60.0, "斤"), "鸡肉": (18.0, "斤"),
         "鸡胸": (22.0, "斤"), "鸭肉": (16.0, "斤"), "排骨": (35.0, "斤"), "五花肉": (30.0, "斤"),
         "鸡蛋": (1.0, "个"), "鸭蛋": (1.5, "个"),
 
@@ -70,8 +73,9 @@ class PriceFetcher:
         "葱": (2.0, "把"), "香菜": (3.0, "把"),
     }
 
-    def __init__(self):
-        self.cache = self._load_cache()
+    def __init__(self, *, use_cache: bool = True, persist_cache: bool = True):
+        self.cache = self._load_cache() if use_cache else {}
+        self.persist_cache = persist_cache
 
     def _load_cache(self) -> Dict:
         """加载价格缓存"""
@@ -89,8 +93,8 @@ class PriceFetcher:
         try:
             with open(self.CACHE_FILE, 'w', encoding='utf-8') as f:
                 json.dump(self.cache, f, ensure_ascii=False, indent=2)
-        except Exception as e:
-            print(f"保存缓存失败: {e}")
+        except Exception:
+            logger.exception('{"event":"price_cache_save_failed"}')
 
     def _get_mock_price(self, name: str) -> Tuple[float, str]:
         """获取模拟价格"""
@@ -114,15 +118,16 @@ class PriceFetcher:
         name = name.strip()
 
         # 1. 检查缓存
-        if not force_refresh and name in self.cache:
+        if (
+            not force_refresh
+            and name in self.cache
+            and self.cache[name].get("source") != "mock"
+        ):
             data = self.cache[name]
             return PriceInfo(**data)
 
         # 2. 获取模拟价格
         price, unit = self._get_mock_price(name)
-
-        # 添加小幅随机波动，更真实
-        price = round(price * random.uniform(0.95, 1.05), 1)
 
         price_info = PriceInfo(
             price=price,
@@ -134,7 +139,8 @@ class PriceFetcher:
 
         # 保存到缓存
         self.cache[name] = asdict(price_info)
-        self._save_cache()
+        if self.persist_cache:
+            self._save_cache()
 
         return price_info
 

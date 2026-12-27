@@ -15,8 +15,15 @@ import argparse
 import json
 import os
 import re
+import sys
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools import resolve_project_path
 
 
 def load_existing_recipes(path: Path) -> List[dict]:
@@ -86,10 +93,22 @@ def parse_steps_block(lines: List[str]) -> List[str]:
     steps = []
     for raw in lines:
         s = raw.strip()
-        s = re.sub(r"^\d+[\.\、]\s*", "", s)  # 去掉 1. / 1、
-        s = s.lstrip("-").strip()
-        if s:
-            steps.append(s)
+        s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s).strip()
+        if not s:
+            continue
+        if s.startswith("```"):
+            continue
+        numbered = re.match(r"^\d+[\.、]\s*(.+)$", s)
+        if numbered:
+            steps.append(numbered.group(1))
+        elif s.startswith(("- ", "* ")):
+            detail = s[2:].strip()
+            if raw[:1].isspace() and steps:
+                steps[-1] += "；" + detail
+            else:
+                steps.append(detail)
+        elif steps and raw[:1].isspace():
+            steps[-1] += "；" + s
     return steps
 
 
@@ -113,6 +132,10 @@ def split_sections(md_text: str) -> Dict[str, List[str]]:
                 current = "ingredients"
             elif "步骤" in title or "做法" in title or "制作" in title:
                 current = "steps"
+            elif title == "计算":
+                current = "quantities"
+            elif title == "操作":
+                current = "steps"
             else:
                 current = f"h:{title}"
             sections.setdefault(current, [])
@@ -132,6 +155,161 @@ def guess_title(md_text: str, fallback: str) -> str:
     return normalize_name(fallback)
 
 
+def explicit_servings(md_text: str) -> int | None:
+    """仅接受独立份量声明；范围或互相冲突的声明不猜测。"""
+    declaration = re.compile(r"^\s*(?:[-*]\s*)?(?:基准份量|食用人数|适合人数|份数|供餐人数)\s*[:：]\s*(.*?)\s*$")
+    sentence = re.compile(r"^\s*(?:[-*]\s*)?一份(?:约可供|可供|正好够|正好够|够|适合)\s*(.*?)\s*(?:个人|人)(?:食用|吃)?[。.!！]?\s*$")
+    values = set()
+    for line in md_text.splitlines():
+        match = declaration.fullmatch(line)
+        if not match:
+            match = sentence.fullmatch(line)
+        if not match:
+            continue
+        number = re.fullmatch(r"(\d{1,2})(?:\s*(?:人份|人|份))?" if match.re is sentence
+                              else r"(\d{1,2})\s*(?:人份|人|份)", match.group(1))
+        if not number:
+            return None
+        values.add(int(number.group(1)))
+    if len(values) != 1:
+        return None
+    value = values.pop()
+    return value if 1 <= value <= 20 else None
+
+
+def explicit_batch_ingredients(md_text: str) -> dict[str, str]:
+    """提取计算段明确的一批用量；不把总量、倍数或可选项当成固定用量。"""
+    if explicit_servings(md_text) is None:
+        return {}
+    lines = split_sections(md_text).get("quantities", [])
+    if any("总量" in line or "*份数" in line or "* 份数" in line for line in lines):
+        return {}
+    if not any(line.strip() in ("每份：", "每份:") for line in lines):
+        return {}
+    started = False
+    in_list = False
+    result = {}
+    pattern = re.compile(r"^[-*]\s*([^\s：:（）()]+)\s*(?:[:：]\s*|\s+)(\d+(?:\.\d+)?)\s*(kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|块|小块)(?:\s*[（(][^）)]*[）)])?\s*$", re.I)
+    for line in lines:
+        s = line.strip()
+        if s in ("每份：", "每份:"):
+            started = True
+            continue
+        if not s:
+            continue
+        if not started:
+            continue
+        if not s.startswith(("- ", "* ")):
+            if in_list:
+                break
+            continue
+        in_list = True
+        if "可选" in s or "或" in s or "*" in s:
+            return {}
+        match = pattern.fullmatch(s)
+        if not match:
+            return {}
+        name, amount, unit = match.groups()
+        if name in result:
+            return {}
+        result[name] = amount + unit
+        started = True
+    return result if started else {}
+
+
+def merge_complete_batch(original, quantities):
+    """保留原食材名称，拒绝遗漏或歧义匹配的批次。"""
+    def key(name):
+        return re.sub(r"\s*[（(][^）)]*[）)]\s*$", "", name).strip()
+
+    indexed = {}
+    for name, amount in quantities.items():
+        normalized = key(name)
+        if normalized in indexed:
+            return None
+        indexed[normalized] = amount
+    names = [key(name) for name in original]
+    if len(set(names)) != len(names) or set(names) != set(indexed):
+        return None
+    return {name: indexed[key(name)] for name in original}
+
+
+def merge_partial_batch(original, quantities):
+    """只更新唯一匹配项，未解析食材保持原来的未知用量。"""
+    def key(name):
+        return re.sub(r"\s*[（(][^）)]*[）)]\s*$", "", name).strip()
+
+    names = [key(name) for name in original]
+    values = [key(name) for name in quantities]
+    if len(set(names)) != len(names) or len(set(values)) != len(values):
+        return None
+    indexed = {key(name): amount for name, amount in quantities.items()}
+    if not set(indexed).issubset(names):
+        return None
+    return {name: indexed.get(key(name), amount) for name, amount in original.items()}
+
+
+def explicit_complete_batch(md_text: str) -> tuple[int, dict[str, str]] | None:
+    """仅接受计算段全部行均为确定用量的固定人数批次。"""
+    # 步骤出现额外的范围用量时，计算段可能并不完整。
+    steps = "\n".join(split_sections(md_text).get("steps", []))
+    if re.search(r"\d+(?:\.\d+)?\s*(?:kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)?\s*[-~～至]\s*\d+(?:\.\d+)?\s*(?:kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)", steps, re.I):
+        return None
+    lines = [line.strip() for line in split_sections(md_text).get("quantities", []) if line.strip()]
+    if len(lines) < 2:
+        return None
+    declaration = re.fullmatch(
+        r"(?:(?:一份正好够|一份约可供|一份可供)\s*)?(\d{1,2})\s*人(?:食用|吃)?(?:的版本|版本)?[。.!！]?",
+        lines[0],
+    )
+    if not declaration or not 1 <= int(declaration.group(1)) <= 20:
+        return None
+    pattern = re.compile(
+        r"[-*]\s*([^\s：:（）()、，,]+)\s*(?:[:：]\s*|\s+)"
+        r"(\d+(?:\.\d+)?)\s*(kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)"
+        r"(?:\s*[（(]约\s*\d+(?:\.\d+)?\s*(?:g|克|kg)\s*[）)])?\s*", re.I
+    )
+    ingredients = {}
+    for line in lines[1:]:
+        match = pattern.fullmatch(line)
+        if not match or any(word in line[1:] for word in ("或", "可选", "*")):
+            return None
+        name, amount, unit = match.groups()
+        if name in ingredients or float(amount) <= 0:
+            return None
+        ingredients[name] = amount + unit
+    return int(declaration.group(1)), ingredients
+
+
+def explicit_single_serving_batch(md_text: str) -> tuple[int, dict[str, str]] | None:
+    """解析计算段中独立的固定人数和完整简单用量；遇到复杂表达即放弃。"""
+    lines = [line.strip() for line in split_sections(md_text).get("quantities", []) if line.strip()]
+    if len(lines) < 2:
+        return None
+    declaration = re.fullmatch(
+        r"(?:(?:一份正好够|一份约可供|一份可供)\s*)?(\d{1,2})\s*人(?:食用|吃)?(?:的版本|版本)?[。.!！]?",
+        lines[0],
+    )
+    if not declaration or not 1 <= int(declaration.group(1)) <= 20:
+        return None
+    ingredients = {}
+    pattern = re.compile(
+        r"[-*]\s*([^\s：:（）()、，,]+)\s*(?:[:：]\s*|\s+)"
+        r"(\d+(?:\.\d+)?)\s*(kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)"
+        r"(?:\s*[（(]约\s*\d+(?:\.\d+)?\s*(?:g|克|kg)[）)])?\s*", re.I
+    )
+    for line in lines[1:]:
+        match = pattern.fullmatch(line)
+        if not match:
+            # 不解释复杂用量；调用方保留原始未知项。
+            continue
+        name, amount, unit = match.groups()
+        if name in ingredients or float(amount) <= 0:
+            return None
+        ingredients[name] = amount + unit
+    return (int(declaration.group(1)), ingredients) if ingredients else None
+
+
 def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     """
     返回：(recipe_dict 或 None, error_message 或 None)
@@ -146,6 +324,19 @@ def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     sections = split_sections(text)
 
     ing_lines = sections.get("ingredients", [])
+    # Calculation sections often contain the actual per-batch quantities.
+    quantity_lines = sections.get("quantities", [])
+    per_batch = []
+    in_batch = False
+    for line in quantity_lines:
+        if line.strip() in ("每份：", "每份:"):
+            in_batch = True
+        elif in_batch and line.strip().startswith(("- ", "* ")):
+            per_batch.append(line)
+        elif in_batch and line.strip():
+            break
+    if per_batch and explicit_servings(text):
+        ing_lines = per_batch
     step_lines = sections.get("steps", [])
 
     ingredients = parse_ingredients_block(ing_lines)
@@ -170,11 +361,26 @@ def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     if not ingredients or not steps:
         return None, "missing_ingredients_or_steps"
 
-    return {
+    recipe = {
         "name": title,
         "ingredients": ingredients,
         "steps": steps,
-    }, None
+    }
+    servings = explicit_servings(text)
+    if servings is not None:
+        recipe["base_servings"] = servings
+        recipe["base_servings_source"] = "source_explicit"
+        quantities = explicit_batch_ingredients(text)
+        if quantities:
+            recipe["ingredients"] = quantities
+    else:
+        batch = explicit_complete_batch(text)
+        if batch:
+            merged = merge_complete_batch(ingredients, batch[1])
+            if merged:
+                recipe["base_servings"], recipe["ingredients"] = batch[0], merged
+                recipe["base_servings_source"] = "source_explicit"
+    return recipe, None
 
 
 def find_md_files(repo_dir: Path) -> List[Path]:
@@ -193,12 +399,12 @@ def find_md_files(repo_dir: Path) -> List[Path]:
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--howtocook-repo", required=True, help="HowToCook 仓库本地路径（你 git clone 下来的目录）")
-    ap.add_argument("--out", default="data/recipes.json", help="输出到你的项目 recipes.json 路径")
+    ap.add_argument("--out", default=str(ROOT / "data" / "recipes.json"), help="输出到你的项目 recipes.json 路径")
     ap.add_argument("--max", type=int, default=0, help="最多导入多少条（0=不限制）")
     args = ap.parse_args()
 
-    repo_dir = Path(args.howtocook_repo).expanduser().resolve()
-    out_path = Path(args.out).expanduser().resolve()
+    repo_dir = resolve_project_path(args.howtocook_repo)
+    out_path = resolve_project_path(args.out)
 
     existing = load_existing_recipes(out_path)
     existing_names = {normalize_name(r.get("name", "")) for r in existing if isinstance(r, dict)}

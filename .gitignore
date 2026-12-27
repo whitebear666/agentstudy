@@ -5,12 +5,40 @@ __pycache__/
 venv/
 env/
 .env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+.qwen.env
+**/.qwen.env
+
+# Personal kitchen data; keep local data out of source control.
+data/pantry.json
+data/custom_recipes.json
+data/user_*/
+data/recipes_quality*.json
+data/recipes_quality*.json.checkpoint.json
 
 # IDE
 .idea/
 
+# Local assistant skill pack, build cache, and optional upstream recipe source.
+.agents/
+.vite/
+HowToCook/
+HowToCook-master.zip
+
 # outputs (运行产物)
 output/
+instance/
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.pem
+*.key
 
 # frontend
 frontend/node_modules/

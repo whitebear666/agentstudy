@@ -119,12 +119,14 @@ def infer_tags(name: str, ingredients: Dict[str, str] | None = None, steps: List
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--in", dest="inp", default="data/recipes.json")
-    ap.add_argument("--out", dest="out", default="data/recipes_tagged.json")
+    ap.add_argument("--in", dest="inp", default=str(ROOT / "data" / "recipes.json"))
+    ap.add_argument("--out", dest="out", default=str(ROOT / "data" / "recipes_tagged.json"))
     args = ap.parse_args()
 
-    in_path = Path(args.inp).resolve()
-    out_path = Path(args.out).resolve()
+    in_path = Path(args.inp).expanduser()
+    out_path = Path(args.out).expanduser()
+    in_path = (in_path if in_path.is_absolute() else ROOT / in_path).resolve()
+    out_path = (out_path if out_path.is_absolute() else ROOT / out_path).resolve()
 
     raw = load_json(in_path)
     if not isinstance(raw, list):

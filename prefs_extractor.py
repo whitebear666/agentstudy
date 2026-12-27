@@ -20,7 +20,7 @@ import json
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
-from llm_qwen import get_qwen_client, QwenAPIError
+from llm_qwen import get_qwen_client, QwenAPIError, is_non_retryable_model_error
 from models import UserPrefs
 from prompts import PREFS_EXTRACT_SYSTEM, PREFS_UPDATE_SYSTEM
 
@@ -105,8 +105,10 @@ def extract_prefs_with_qwen(user_text: str, retries: int = 1) -> UserPrefs:
             )
         except Exception as e:
             last_err = e
+            if is_non_retryable_model_error(e):
+                break
 
-    raise PrefsExtractError(f"Failed to extract prefs. Last error: {last_err}")
+    raise PrefsExtractError(f"偏好解析失败（{type(last_err).__name__}）") from None
 
 def extract_prefs_update_with_qwen(user_text: str, retries: int = 1) -> Dict[str, Any]:
     """
@@ -172,7 +174,7 @@ def extract_prefs_update_with_qwen(user_text: str, retries: int = 1) -> Dict[str
             "vegetable_count": vegetable_count,
         }
 
-    # 先尝试 structured output（如果 DashScope 不支持会抛错，自动回退）
+    # 所有供应商统一使用文本 JSON；本地校验后才接受结果。
     for attempt in range(retries + 1):
         try:
             raw = client.generate(
@@ -187,24 +189,10 @@ def extract_prefs_update_with_qwen(user_text: str, retries: int = 1) -> Dict[str
             return _clean_partial(data)
         except Exception as e:
             last_err = e
+            if is_non_retryable_model_error(e):
+                break
 
-    # 回退：不带 response_format 再试一次（有些接口不支持 structured output）
-    for attempt in range(retries + 1):
-        try:
-            raw = client.generate(
-                prompt=f"用户输入：{user_text}",
-                system=PREFS_UPDATE_SYSTEM,
-                temperature=0.0,
-            ).strip()
-
-            data = json.loads(raw)
-            if not isinstance(data, dict):
-                raise PrefsExtractError(f"Model output is not a JSON object: {raw}")
-            return _clean_partial(data)
-        except Exception as e:
-            last_err = e
-
-    raise PrefsExtractError(f"Failed to extract prefs update. Last error: {last_err}")
+    raise PrefsExtractError(f"偏好更新解析失败（{type(last_err).__name__}）") from None
 
 _CN_NUM = {
     "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5,

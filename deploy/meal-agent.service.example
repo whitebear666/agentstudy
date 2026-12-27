@@ -1,0 +1,19 @@
+[Unit]
+Description=Meal Planning Agent API
+After=network.target
+
+[Service]
+Type=simple
+User=mealagent
+Group=mealagent
+WorkingDirectory=/opt/meal-agent
+EnvironmentFile=/opt/meal-agent/.env
+ExecStart=/opt/meal-agent/.venv/bin/uvicorn api_server:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=on-failure
+RestartSec=3
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

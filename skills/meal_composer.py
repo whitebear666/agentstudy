@@ -51,6 +51,9 @@ class MealComposerSkill:
         want_staple: bool = True,
         want_side: bool = True,
         prefer_protein: bool = True,
+        extra_count: int = 0,
+        target_meat_count: int | None = None,
+        target_vegetable_count: int | None = None,
     ) -> MealSet:
         # 特征打分：尽量稳定（不随机），利于复现
         mains: List[CandidateMeal] = []
@@ -96,9 +99,28 @@ class MealComposerSkill:
         if soup:
             used_names.add(soup.meal.name)
 
+        extras: List[Meal] = []
+        selected = [candidate for candidate in (main, side) if candidate]
+        features = [self.classifier.classify(c.meal.name, c.meal.ingredients, c.tags) for c in selected]
+        meat_now = sum(f.is_protein for f in features)
+        veg_now = sum(f.is_veg for f in features)
+        for _ in range(max(0, extra_count)):
+            need_meat = target_meat_count is not None and meat_now < target_meat_count
+            need_veg = target_vegetable_count is not None and veg_now < target_vegetable_count
+            extra_pool = mains if need_meat else sides if need_veg else (sides + mains if not prefer_protein else mains + sides)
+            extra = self._pick_one(extra_pool, used_names)
+            if extra is None:
+                break
+            used_names.add(extra.meal.name)
+            extras.append(extra.meal)
+            feature = self.classifier.classify(extra.meal.name, extra.meal.ingredients, extra.tags)
+            meat_now += int(feature.is_protein)
+            veg_now += int(feature.is_veg)
+
         return MealSet(
             main=main.meal,
             side=side.meal if side else None,
             staple=staple.meal if staple else None,
             soup=soup.meal if soup else None,
+            extras=extras,
         )

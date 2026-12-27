@@ -14,6 +14,8 @@ Related modules:
 from __future__ import annotations
 
 from datetime import date, datetime
+import hashlib
+import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -114,10 +116,55 @@ def clean_steps(steps: Any) -> List[str]:
     return cleaned
 
 
+def validate_quality_tags(value: Any) -> Dict[str, Any]:
+    """Validate model output at both the labeling and loading boundaries."""
+    if not isinstance(value, dict) or not {"spicy_level", "meal_types", "diet_type", "dish_role"} <= value.keys():
+        raise ValueError("模型标签缺少字段")
+    level, meals, diet, roles = (value[k] for k in ("spicy_level", "meal_types", "diet_type", "dish_role"))
+    if level is not None and (type(level) is not int or not 0 <= level <= 3):
+        raise ValueError("辣度必须为0到3整数或null")
+    if not isinstance(meals, list) or any(not isinstance(x, str) or x not in {"breakfast", "lunch", "dinner"} for x in meals):
+        raise ValueError("餐次标签无效")
+    if not isinstance(diet, str) or diet not in {"meat", "vegetarian", "mixed", "unknown"}:
+        raise ValueError("荤素标签无效")
+    if not isinstance(roles, list) or any(not isinstance(x, str) or x not in {"main", "side", "staple", "soup", "snack", "unknown"} for x in roles):
+        raise ValueError("菜品角色无效")
+    return {"spicy_level": level, "meal_types": sorted(set(meals)), "diet_type": diet, "dish_role": sorted(set(roles))}
+
+
+def label_input_digest(recipe: dict) -> str:
+    """Bind model labels to the exact recipe fields supplied for labeling."""
+    payload = {key: recipe.get(key) for key in ("name", "ingredients", "steps")}
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _ensure_list(value: Any) -> List[str]:
     if isinstance(value, list):
         return [str(item) for item in value if str(item).strip()]
     return []
+
+
+def infer_spice(name: str, ingredients: Dict[str, str], steps: List[str], previous=None) -> str:
+    """区分烹饪方式、胡椒与辣椒；无法确定的椒种不推断辣度。"""
+    text = " ".join([name, *ingredients.keys(), *steps])
+    if any(word in text for word in ("麻辣", "香辣", "重辣", "变态辣")):
+        return "hot"
+    if any(word in text for word in ("微辣", "少辣")):
+        return "mild"
+    if previous == "hot":
+        return "hot"
+    if any(word in text for word in ("辣椒", "辣酱", "辣油", "辣子", "剁椒", "泡椒", "小米椒", "豆瓣酱")):
+        return "medium"
+    if any(word in name for word in ("水煮肉", "水煮鱼", "水煮牛")):
+        return "medium"
+    if any(word in name for word in ("青椒", "菜椒", "彩椒", "甜椒")):
+        return "unknown"
+    if any(word in name for word in ("水煮蛋", "水煮玉米", "椒盐", "黑椒", "黑胡椒", "白胡椒")):
+        return "none"
+    if any(word in name for word in ("清蒸", "白灼", "清炖", "清炒", "清淡")):
+        return "none"
+    return previous if previous in {"none", "mild", "medium", "hot"} else "unknown"
 
 
 def infer_quality_tags(name: str, ingredients: Dict[str, str], steps: List[str], tags: Optional[dict] = None) -> dict:
@@ -143,12 +190,7 @@ def infer_quality_tags(name: str, ingredients: Dict[str, str], steps: List[str],
     styles.add("家常")
     tags["style"] = sorted(styles)
 
-    if any(keyword in text for keyword in ("麻辣", "香辣", "辣椒", "干锅", "水煮")):
-        tags["spicy"] = tags.get("spicy") if tags.get("spicy") in {"hot", "medium"} else "medium"
-    elif any(keyword in text for keyword in ("清蒸", "白灼", "清淡")):
-        tags["spicy"] = "none"
-    else:
-        tags.setdefault("spicy", "unknown")
+    tags["spicy"] = infer_spice(name, ingredients, steps, tags.get("spicy"))
 
     tags["is_soup"] = bool(tags.get("is_soup")) or any(keyword in name for keyword in ("汤", "羹", "粥"))
     tags["protein_level"] = "high" if any(keyword in text for keyword in PROTEIN_KEYWORDS) else "normal"
@@ -169,6 +211,29 @@ def clean_recipe_object(obj: dict) -> Optional[dict]:
     cleaned["ingredients"] = ingredients
     cleaned["steps"] = steps
     cleaned["tags"] = infer_quality_tags(name, ingredients, steps, obj.get("tags") if isinstance(obj.get("tags"), dict) else {})
+    # 模型标签只在来源明确且字段有效时参与排序；已知较高辣度不能被覆盖。
+    quality = obj.get("quality_tags")
+    if (obj.get("quality_tag_status") == "model" and isinstance(quality, dict)
+            and obj.get("quality_input_sha256") == label_input_digest(obj)):
+        try:
+            quality = validate_quality_tags(quality)
+        except ValueError:
+            return cleaned
+        tags = cleaned["tags"]
+        level = quality.get("spicy_level")
+        levels = {"none": 0, "mild": 1, "medium": 2, "hot": 3}
+        if type(level) is int and 0 <= level <= 3:
+            effective = max(level, levels.get(tags.get("spicy"), 0))
+            tags["spicy"] = ("none", "mild", "medium", "hot")[effective]
+        types = quality.get("meal_types")
+        if isinstance(types, list) and types and all(t in ("breakfast", "lunch", "dinner") for t in types):
+            tags["meal_type"] = sorted(set(types))
+        if quality.get("diet_type") in ("meat", "vegetarian", "mixed", "unknown"):
+            tags["quality_diet_type"] = quality["diet_type"]
+        roles = quality.get("dish_role")
+        if isinstance(roles, list) and all(r in ("main", "side", "staple", "soup", "snack", "unknown") for r in roles):
+            tags["quality_dish_role"] = list(roles)
+        tags["quality_source"] = "model"
     return cleaned
 
 

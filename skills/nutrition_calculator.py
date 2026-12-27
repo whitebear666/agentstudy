@@ -18,6 +18,7 @@ import re
 from typing import Dict, List, Optional, Tuple
 from dataclasses import dataclass
 from collections import defaultdict
+from tools import ROOT
 
 from models import Meal, MealSet, DayPlan
 
@@ -65,7 +66,7 @@ class NutritionCalculator:
     - 推荐是否替换菜品
     """
 
-    NUTRITION_DB_FILE = "data/nutrition_db.json"
+    NUTRITION_DB_FILE = str(ROOT / "data" / "nutrition_db.json")
 
     # 健康目标配置
     GOAL_CONFIG = {
@@ -113,59 +114,115 @@ class NutritionCalculator:
     def _parse_quantity(self, qty_str: str) -> Tuple[float, str]:
         """解析数量字符串，返回 (数值, 单位)"""
         qty_str = qty_str.strip()
-        match = re.match(r'(\d+(?:\.\d+)?)\s*(\D*)', qty_str)
+        match = re.fullmatch(r'(\d+(?:\.\d+)?)\s*([^\d]*)', qty_str)
         if match:
             num = float(match.group(1))
-            unit = match.group(2).strip() or "个"
+            unit = match.group(2).strip() or "未知"
             return (num, unit)
-        return (1, "份")
+        return (0, "未知")
+
+    @staticmethod
+    def _quantity_ratio(data: Dict, quantity: float, unit: str) -> Optional[float]:
+        """Return multiplier for database nutrient basis, or None if units are unknown."""
+        unit_weight = data.get("unit_weight")
+        if not isinstance(unit_weight, (int, float)) or unit_weight <= 0:
+            return None
+        basis = data.get("unit")
+        if basis is None and unit_weight == 100:
+            basis = "g"  # 兼容旧版每100克条目；其他缺失单位不猜测。
+        pieces = {"个", "只", "根", "片", "瓣", "颗"}
+        # 单件条目的营养值按100克记录，unit_weight 是单件重量。
+        mass_basis = 100 if basis in pieces else unit_weight
+        if unit in {"g", "克"}:
+            return quantity / mass_basis if basis in pieces or basis in {"g", "克"} else None
+        if unit in {"kg", "公斤"}:
+            return quantity * 1000 / mass_basis if basis in pieces or basis in {"g", "克"} else None
+        if unit in {"斤"}:
+            return quantity * 500 / mass_basis if basis in pieces or basis in {"g", "克"} else None
+        if unit in {"两"}:
+            return quantity * 50 / mass_basis if basis in pieces or basis in {"g", "克"} else None
+        if unit in {"ml", "毫升"} and basis in {"ml", "毫升"}:
+            return quantity / unit_weight
+        if unit in pieces and basis in pieces and unit == basis:
+            return quantity * unit_weight / mass_basis
+        return None
+
+    def _find_nutrition_entry(self, name: str) -> Optional[Tuple[str, Dict]]:
+        """Match exact or unambiguous ingredient names; never guess among aliases."""
+        if name in self.nutrition_db:
+            return name, self.nutrition_db[name]
+
+        contained = [key for key in self.nutrition_db if key and key in name]
+        if len(contained) == 1:
+            key = contained[0]
+            return key, self.nutrition_db[key]
+        if contained:
+            return None
+
+        partial = [key for key in self.nutrition_db if name and name in key]
+        if len(partial) == 1:
+            key = partial[0]
+            return key, self.nutrition_db[key]
+        return None
 
     def _get_ingredient_nutrition(self, name: str, quantity: float, unit: str) -> NutritionInfo:
         """获取单个食材的营养信息"""
-        # 查找食材
-        for db_name, data in self.nutrition_db.items():
-            if db_name == name or db_name in name or name in db_name:
-                unit_weight = data.get("unit_weight", 100)
-                data_unit = data.get("unit", "g")
+        entry = self._find_nutrition_entry(name)
+        if entry:
+            _, data = entry
+            ratio = self._quantity_ratio(data, quantity, unit)
+            if ratio is None:
+                return NutritionInfo()
 
-                # 根据单位计算倍数
-                if unit in ["g", "克"]:
-                    ratio = quantity / unit_weight
-                elif unit in ["kg", "公斤"]:
-                    ratio = (quantity * 1000) / unit_weight
-                elif unit in ["个", "只"]:
-                    # 按个计算：每个的重量 = unit_weight
-                    ratio = quantity * unit_weight / 100
-                else:
-                    ratio = 1
-
-                return NutritionInfo(
-                    calories=data.get("calories", 0) * ratio,
-                    protein=data.get("protein", 0) * ratio,
-                    carbs=data.get("carbs", 0) * ratio,
-                    fat=data.get("fat", 0) * ratio
-                )
+            return NutritionInfo(
+                calories=data.get("calories", 0) * ratio,
+                protein=data.get("protein", 0) * ratio,
+                carbs=data.get("carbs", 0) * ratio,
+                fat=data.get("fat", 0) * ratio
+            )
 
         # 未找到，返回默认值
         return NutritionInfo()
 
-    def calculate_meal_nutrition(self, meal: Meal) -> NutritionInfo:
+    def unknown_ingredients(self, day_plan: DayPlan, people: Optional[int] = None) -> List[str]:
+        """列出营养数据库无法匹配的食材，避免把缺失数据误当成零营养。"""
+        unknown = []
+        for mealset in (day_plan.breakfast, day_plan.lunch, day_plan.dinner):
+            for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras):
+                if meal is None:
+                    continue
+                if people is not None and not meal.base_servings:
+                    unknown.append(f"{meal.name}（基准人数未知）")
+                if meal.quantities_partial:
+                    unknown.append(f"{meal.name}（用量仅部分核实）")
+                for name in meal.ingredients:
+                    quantity, unit = self._parse_quantity(meal.ingredients[name])
+                    entry = self._find_nutrition_entry(name)
+                    if entry is None or self._quantity_ratio(entry[1], quantity, unit) is None:
+                        unknown.append(name)
+        return list(dict.fromkeys(unknown))
+
+    def calculate_meal_nutrition(self, meal: Meal, people: Optional[int] = None) -> NutritionInfo:
         """计算单个菜品的营养"""
         total = NutritionInfo()
+        if people is not None and not meal.base_servings:
+            return total
+        factor = people / meal.base_servings if people is not None else 1
 
         for ingredient, qty_str in meal.ingredients.items():
             qty, unit = self._parse_quantity(qty_str)
-            nutrition = self._get_ingredient_nutrition(ingredient, qty, unit)
+            nutrition = self._get_ingredient_nutrition(ingredient, qty * factor, unit)
             total += nutrition
 
         return total
 
-    def calculate_mealset_nutrition(self, mealset: MealSet) -> MealNutrition:
+    def calculate_mealset_nutrition(self, mealset: MealSet, people: Optional[int] = None) -> MealNutrition:
         """计算一餐（主菜+配菜+主食+汤）的营养"""
-        main_nut = self.calculate_meal_nutrition(mealset.main) if mealset.main else NutritionInfo()
-        side_nut = self.calculate_meal_nutrition(mealset.side) if mealset.side else None
-        staple_nut = self.calculate_meal_nutrition(mealset.staple) if mealset.staple else None
-        soup_nut = self.calculate_meal_nutrition(mealset.soup) if mealset.soup else None
+        main_nut = self.calculate_meal_nutrition(mealset.main, people) if mealset.main else NutritionInfo()
+        side_nut = self.calculate_meal_nutrition(mealset.side, people) if mealset.side else None
+        staple_nut = self.calculate_meal_nutrition(mealset.staple, people) if mealset.staple else None
+        soup_nut = self.calculate_meal_nutrition(mealset.soup, people) if mealset.soup else None
+        extras_nutrition = [self.calculate_meal_nutrition(meal, people) for meal in mealset.extras]
 
         total = main_nut
         if side_nut:
@@ -174,6 +231,8 @@ class NutritionCalculator:
             total += staple_nut
         if soup_nut:
             total += soup_nut
+        for extra_nutrition in extras_nutrition:
+            total += extra_nutrition
 
         return MealNutrition(
             total=total,
@@ -183,11 +242,11 @@ class NutritionCalculator:
             soup=soup_nut
         )
 
-    def calculate_day_nutrition(self, day_plan: DayPlan) -> Dict[str, NutritionInfo]:
+    def calculate_day_nutrition(self, day_plan: DayPlan, people: Optional[int] = None) -> Dict[str, NutritionInfo]:
         """计算一天的总营养"""
-        breakfast_nut = self.calculate_mealset_nutrition(day_plan.breakfast).total
-        lunch_nut = self.calculate_mealset_nutrition(day_plan.lunch).total
-        dinner_nut = self.calculate_mealset_nutrition(day_plan.dinner).total
+        breakfast_nut = self.calculate_mealset_nutrition(day_plan.breakfast, people).total
+        lunch_nut = self.calculate_mealset_nutrition(day_plan.lunch, people).total
+        dinner_nut = self.calculate_mealset_nutrition(day_plan.dinner, people).total
 
         return {
             "breakfast": breakfast_nut,
@@ -196,17 +255,18 @@ class NutritionCalculator:
             "total": breakfast_nut + lunch_nut + dinner_nut
         }
 
-    def calculate_plan_nutrition(self, day_plans: List[DayPlan]) -> List[Dict]:
+    def calculate_plan_nutrition(self, day_plans: List[DayPlan], people: Optional[int] = None) -> List[Dict]:
         """计算整个计划的营养"""
         results = []
         for day_plan in day_plans:
-            day_nut = self.calculate_day_nutrition(day_plan)
+            day_nut = self.calculate_day_nutrition(day_plan, people)
             results.append({
                 "day": day_plan.day_index,
                 "breakfast": day_nut["breakfast"].to_dict(),
                 "lunch": day_nut["lunch"].to_dict(),
                 "dinner": day_nut["dinner"].to_dict(),
-                "total": day_nut["total"].to_dict()
+                "total": day_nut["total"].to_dict(),
+                "unknown_ingredients": self.unknown_ingredients(day_plan, people),
             })
         return results
 
@@ -274,9 +334,11 @@ class NutritionCalculator:
             "suggestions": suggestions
         }
 
-    def render_nutrition_markdown(self, day_plans: List[DayPlan], goal: Optional[str] = None) -> str:
+    def render_nutrition_markdown(self, day_plans: List[DayPlan], goal: Optional[str] = None,
+                                  people: Optional[int] = None) -> str:
         """生成营养报告的 Markdown"""
-        nutrition_data = self.calculate_plan_nutrition(day_plans)
+        nutrition_data = self.calculate_plan_nutrition(day_plans, people)
+        unknown_days = [day for day in nutrition_data if day.get("unknown_ingredients")]
 
         lines = ["## 🥗 营养分析\n"]
 
@@ -294,11 +356,25 @@ class NutritionCalculator:
                 f"| Day {day['day']} | {breakfast['calories']} | {lunch['calories']} | {dinner['calories']} | "
                 f"{total['calories']} | {total['protein']} | {total['carbs']} | {total['fat']} |"
             )
+            if day.get("unknown_ingredients"):
+                lines.append(
+                    f"> 第{day['day']}天营养库未收录：{'、'.join(day['unknown_ingredients'])}；该日估算可能偏低。"
+                )
 
         lines.append("")
 
         # 健康目标评估
         if goal and goal in self.GOAL_CONFIG:
+            lines.append(f"### 🎯 健康目标：{goal}\n")
+            if unknown_days or not day_plans:
+                lines.append("- **目标评估：数据不足**，部分食材缺少营养数据，不能可靠判断是否达标。")
+                for day in unknown_days:
+                    lines.append(
+                        f"- 第{day['day']}天缺少：{'、'.join(day['unknown_ingredients'])}"
+                    )
+                lines.append("")
+                return "\n".join(lines)
+
             # 计算总营养
             total_nut = NutritionInfo()
             for day in nutrition_data:
@@ -308,16 +384,16 @@ class NutritionCalculator:
                 total_nut.fat += day["total"]["fat"]
 
             # 平均每天
+            divisor = len(day_plans) * (people or 1)
             avg_nut = NutritionInfo(
-                calories=total_nut.calories / len(day_plans),
-                protein=total_nut.protein / len(day_plans),
-                carbs=total_nut.carbs / len(day_plans),
-                fat=total_nut.fat / len(day_plans)
+                calories=total_nut.calories / divisor,
+                protein=total_nut.protein / divisor,
+                carbs=total_nut.carbs / divisor,
+                fat=total_nut.fat / divisor
             )
 
             evaluation = self.evaluate_by_goal(avg_nut, goal)
 
-            lines.append(f"### 🎯 健康目标：{goal}\n")
             lines.append(f"- **目标热量**：{evaluation['target_calories']} kcal/天")
             lines.append(f"- **实际热量**：{evaluation['actual_calories']} kcal/天")
             lines.append(f"- **热量状态**：{evaluation['calorie_status']}")
