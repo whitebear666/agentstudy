@@ -177,6 +177,46 @@ def explicit_servings(md_text: str) -> int | None:
     return value if 1 <= value <= 20 else None
 
 
+def explicit_batch_ingredients(md_text: str) -> dict[str, str]:
+    """提取计算段明确的一批用量；不把总量、倍数或可选项当成固定用量。"""
+    if explicit_servings(md_text) is None:
+        return {}
+    lines = split_sections(md_text).get("quantities", [])
+    if any("总量" in line or "*份数" in line or "* 份数" in line for line in lines):
+        return {}
+    if not any(line.strip() in ("每份：", "每份:") for line in lines):
+        return {}
+    started = False
+    in_list = False
+    result = {}
+    pattern = re.compile(r"^[-*]\s*([^\s：:（）()]+)\s*(?:[:：]\s*|\s+)(\d+(?:\.\d+)?)\s*(kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|块|小块)(?:\s*[（(][^）)]*[）)])?\s*$", re.I)
+    for line in lines:
+        s = line.strip()
+        if s in ("每份：", "每份:"):
+            started = True
+            continue
+        if not s:
+            continue
+        if not started:
+            continue
+        if not s.startswith(("- ", "* ")):
+            if in_list:
+                break
+            continue
+        in_list = True
+        if "可选" in s or "或" in s or "*" in s:
+            return {}
+        match = pattern.fullmatch(s)
+        if not match:
+            return {}
+        name, amount, unit = match.groups()
+        if name in result:
+            return {}
+        result[name] = amount + unit
+        started = True
+    return result if started else {}
+
+
 def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     """
     返回：(recipe_dict 或 None, error_message 或 None)
@@ -237,6 +277,9 @@ def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     if servings is not None:
         recipe["base_servings"] = servings
         recipe["base_servings_source"] = "source_explicit"
+        quantities = explicit_batch_ingredients(text)
+        if quantities:
+            recipe["ingredients"] = quantities
     return recipe, None
 
 

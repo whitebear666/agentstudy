@@ -12595,9 +12595,8 @@
   {
     "name": "糖拌西红柿的做法",
     "ingredients": {
-      "西红柿": "适量/按需",
-      "白砂糖": "适量/按需",
-      "冰箱": "适量/按需"
+      "西红柿": "2个",
+      "白砂糖": "20g"
     },
     "steps": [
       "用刀将西红柿皮米字型划开",
@@ -12625,7 +12624,9 @@
       "is_soup": false,
       "protein_level": "normal",
       "vegetable_forward": true
-    }
+    },
+    "base_servings": 2,
+    "base_servings_source": "source_explicit"
   },
   {
     "name": "芹菜拌茶树菇的做法",
