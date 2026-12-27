@@ -105,6 +105,39 @@ def test_recipe_servings_are_private_and_resettable(tmp_path, monkeypatch):
         assert find(first.put("/api/recipes/servings", json={"name": name, "servings": None}).json()) is None
 
 
+def test_custom_recipes_with_same_name_keep_account_data_and_tags_isolated(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    with TestClient(api_server.app) as first, TestClient(api_server.app) as second:
+        first.post("/api/auth/register", json={"email": "custom-a@example.test", "password": "custom-password-a"})
+        second.post("/api/auth/register", json={"email": "custom-b@example.test", "password": "custom-password-b"})
+        name = "家庭专属菜"
+        for client, ingredient, tag in [(first, "鸡蛋", "快手"), (second, "豆腐", "清淡")]:
+            response = client.post("/api/recipes/custom", json={
+                "name": name, "ingredients": {ingredient: "2个"}, "steps": ["蒸熟"], "tags": [tag],
+            })
+            assert response.status_code == 200
+        for client, ingredient, tag in [(first, "鸡蛋", "快手"), (second, "豆腐", "清淡")]:
+            recipe = next(r for r in client.get("/api/recipes").json()["recipes"] if r["name"] == name)
+            assert recipe["ingredients"] == {ingredient: "2个"}
+            assert recipe["tags"]["style"] == [tag]
+
+
+def test_custom_recipe_overrides_public_name_after_controller_restart(tmp_path, monkeypatch):
+    _isolate_outputs(tmp_path, monkeypatch)
+    with TestClient(api_server.app) as client:
+        client.post("/api/auth/register", json={"email": "collision@example.test", "password": "collision-password"})
+        name = client.get("/api/recipes").json()["recipes"][0]["name"]
+        response = client.post("/api/recipes/custom", json={
+            "name": name, "ingredients": {"私人食材": "2个"}, "steps": ["蒸熟"], "base_servings": 3,
+        })
+        assert response.status_code == 200
+        api_server._controllers.clear()
+        matches = [r for r in client.get("/api/recipes").json()["recipes"] if r["name"] == name]
+        assert len(matches) == 1
+        assert matches[0]["ingredients"] == {"私人食材": "2个"}
+        assert matches[0]["base_servings"] == 3
+
+
 def test_generate_endpoint_persists_dish_shape(tmp_path, monkeypatch):
     _isolate_outputs(tmp_path, monkeypatch)
 

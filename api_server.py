@@ -310,12 +310,16 @@ def _custom_recipe_meals() -> List[Meal]:
         if not name or not ingredients:
             continue
         meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+        raw_tags = item.get("tags")
+        tags = {"style": [str(tag).strip() for tag in raw_tags if str(tag).strip()]} if isinstance(raw_tags, list) else {}
+        tags["source"] = "custom"
         meals.append(
             Meal(
                 name=name,
                 ingredients={str(key).strip(): str(value).strip() for key, value in ingredients.items() if str(key).strip()},
                 steps=[str(step).strip() for step in steps if str(step).strip()],
                 base_servings=item.get("base_servings"),
+                tags=tags,
                 meta=RecipeMeta(
                     difficulty=meta.get("difficulty"),
                     cook_time_minutes=meta.get("cook_time_minutes"),
@@ -328,18 +332,21 @@ def _custom_recipe_meals() -> List[Meal]:
 
 
 def _sync_custom_recipes() -> None:
-    existing = {meal.name for meal in controller.agent.recipe_db}
-    for meal in _custom_recipe_meals():
-        if meal.name in existing:
-            continue
-        controller.agent.recipe_db.append(meal)
-        controller.agent.recipe_meta[meal.name] = {"source": "custom"}
-        existing.add(meal.name)
+    agent = controller.agent
+    custom = {meal.name: meal for meal in _custom_recipe_meals()}
+    if custom:
+        # Each authenticated account has its own controller. Replace collisions
+        # only in that controller, including after a process restart.
+        agent.recipe_db = [meal for meal in agent.recipe_db if meal.name not in custom]
+        agent.recipe_db.extend(custom.values())
+        for meal in custom.values():
+            agent.recipe_meta[meal.name] = meal.tags
     user_id = _active_user_id.get()
     if user_id is not None:
-        agent = controller.agent
         if not hasattr(agent, "_original_servings"):
             agent._original_servings = {}
+        for name, meal in custom.items():
+            agent._original_servings[name] = meal.base_servings
         overrides = database.list_recipe_servings(user_id)
         for meal in agent.recipe_db:
             agent._original_servings.setdefault(meal.name, meal.base_servings)
