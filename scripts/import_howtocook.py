@@ -142,12 +142,16 @@ def guess_title(md_text: str, fallback: str) -> str:
 def explicit_servings(md_text: str) -> int | None:
     """仅接受独立份量声明；范围或互相冲突的声明不猜测。"""
     declaration = re.compile(r"^\s*(?:[-*]\s*)?(?:基准份量|食用人数|适合人数|份数|供餐人数)\s*[:：]\s*(.*?)\s*$")
+    sentence = re.compile(r"^\s*(?:[-*]\s*)?一份(?:约可供|可供|正好够|够|适合)\s*(.*?)\s*(?:个人|人)(?:食用|吃)?[。.!！]?\s*$")
     values = set()
     for line in md_text.splitlines():
         match = declaration.fullmatch(line)
         if not match:
+            match = sentence.fullmatch(line)
+        if not match:
             continue
-        number = re.fullmatch(r"(\d{1,2})\s*(?:人份|人|份)", match.group(1))
+        number = re.fullmatch(r"(\d{1,2})(?:\s*(?:人份|人|份))?" if match.re is sentence
+                              else r"(\d{1,2})\s*(?:人份|人|份)", match.group(1))
         if not number:
             return None
         values.add(int(number.group(1)))
