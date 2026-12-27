@@ -93,10 +93,22 @@ def parse_steps_block(lines: List[str]) -> List[str]:
     steps = []
     for raw in lines:
         s = raw.strip()
-        s = re.sub(r"^\d+[\.\、]\s*", "", s)  # 去掉 1. / 1、
-        s = s.lstrip("-").strip()
-        if s:
-            steps.append(s)
+        s = re.sub(r"!\[[^\]]*\]\([^)]*\)", "", s).strip()
+        if not s:
+            continue
+        if s.startswith("```"):
+            continue
+        numbered = re.match(r"^\d+[\.、]\s*(.+)$", s)
+        if numbered:
+            steps.append(numbered.group(1))
+        elif s.startswith(("- ", "* ")):
+            detail = s[2:].strip()
+            if raw[:1].isspace() and steps:
+                steps[-1] += "；" + detail
+            else:
+                steps.append(detail)
+        elif steps and raw[:1].isspace():
+            steps[-1] += "；" + s
     return steps
 
 
@@ -120,6 +132,10 @@ def split_sections(md_text: str) -> Dict[str, List[str]]:
                 current = "ingredients"
             elif "步骤" in title or "做法" in title or "制作" in title:
                 current = "steps"
+            elif title == "计算":
+                current = "quantities"
+            elif title == "操作":
+                current = "steps"
             else:
                 current = f"h:{title}"
             sections.setdefault(current, [])
@@ -142,7 +158,7 @@ def guess_title(md_text: str, fallback: str) -> str:
 def explicit_servings(md_text: str) -> int | None:
     """仅接受独立份量声明；范围或互相冲突的声明不猜测。"""
     declaration = re.compile(r"^\s*(?:[-*]\s*)?(?:基准份量|食用人数|适合人数|份数|供餐人数)\s*[:：]\s*(.*?)\s*$")
-    sentence = re.compile(r"^\s*(?:[-*]\s*)?一份(?:约可供|可供|正好够|够|适合)\s*(.*?)\s*(?:个人|人)(?:食用|吃)?[。.!！]?\s*$")
+    sentence = re.compile(r"^\s*(?:[-*]\s*)?一份(?:约可供|可供|正好够|正好够|够|适合)\s*(.*?)\s*(?:个人|人)(?:食用|吃)?[。.!！]?\s*$")
     values = set()
     for line in md_text.splitlines():
         match = declaration.fullmatch(line)
@@ -175,6 +191,19 @@ def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     sections = split_sections(text)
 
     ing_lines = sections.get("ingredients", [])
+    # Calculation sections often contain the actual per-batch quantities.
+    quantity_lines = sections.get("quantities", [])
+    per_batch = []
+    in_batch = False
+    for line in quantity_lines:
+        if line.strip() in ("每份：", "每份:"):
+            in_batch = True
+        elif in_batch and line.strip().startswith(("- ", "* ")):
+            per_batch.append(line)
+        elif in_batch and line.strip():
+            break
+    if per_batch and explicit_servings(text):
+        ing_lines = per_batch
     step_lines = sections.get("steps", [])
 
     ingredients = parse_ingredients_block(ing_lines)
