@@ -119,8 +119,7 @@ def _validate_plan(state: MenuPlanState) -> Dict[str, Any]:
         )
         optimizer = state.get("shopping_optimizer")
         budget = state["prefs"].budget
-        if (state.get("proposal_status") == "applied" and optimizer is not None
-                and budget is not None):
+        if optimizer is not None and budget is not None:
             stats = optimizer.optimize(state.get("shopping", {}), budget).get("统计", {})
             if stats.get("是否超支") is True:
                 raise ValueError("预算校验未通过：已知参考费用超过预算")

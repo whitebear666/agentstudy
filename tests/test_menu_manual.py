@@ -105,10 +105,13 @@ def test_known_budget_overrun_retries_then_falls_back(runner, monkeypatch):
                         lambda *args, **kwargs: ({"dinner": ["测试"]}, []))
 
     class Optimizer:
-        def optimize(self, shopping, budget):
-            return {"统计": {"是否超支": True}}
+        calls = 0
 
-    # Local fallback must not need budget analysis without an enforcer.
+        def optimize(self, shopping, budget):
+            self.calls += 1
+            return {"统计": {"是否超支": self.calls == 1}}
+
+    # 模型方案超支，回退方案通过同一校验。
     agent = GroceryMealAgent(seed=42)
     plans, _ = runner(agent, UserPrefs(days=1, budget=10), save_output=False, pantry_data={},
                       enable_llm_proposal=True, shopping_optimizer=Optimizer())

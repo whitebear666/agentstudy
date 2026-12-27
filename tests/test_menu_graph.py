@@ -97,6 +97,33 @@ def test_quality_rejects_avoided_ingredient_even_after_planning():
 
     with pytest.raises(ValueError, match="忌口"):
         MenuQualityAgent().run(UserPrefs(days=1, avoid=["西红柿"]), [_plan()], {})
+
+
+@pytest.mark.parametrize("proposal_status", ["disabled", "applied", "fallback"])
+def test_budget_lower_bound_rejects_all_planning_paths(proposal_status):
+    from app.agents.menu_graph import _validate_plan
+
+    class Optimizer:
+        def optimize(self, shopping, budget):
+            return {"统计": {"是否超支": True, "估价完整": False, "已知小计": 25}}
+
+    state = {"prefs": UserPrefs(days=1, budget=10), "plans": [_plan()], "shopping": {},
+             "shopping_optimizer": Optimizer(), "proposal_status": proposal_status}
+    result = _validate_plan(state)
+    assert "预算校验未通过" in result["quality_error"]
+    assert result["quality_report"]["valid"] is False
+
+
+def test_unknown_budget_is_not_reported_as_pass_or_rejected():
+    from app.agents.menu_graph import _validate_plan
+
+    class Optimizer:
+        def optimize(self, shopping, budget):
+            return {"统计": {"是否超支": None, "估价完整": False, "已知小计": 2}}
+
+    state = {"prefs": UserPrefs(days=1, budget=10), "plans": [_plan()], "shopping": {},
+             "shopping_optimizer": Optimizer()}
+    assert _validate_plan(state)["quality_error"] is None
 from skills.price_fetcher import PriceFetcher
 
 
@@ -334,9 +361,17 @@ def test_graph_assesses_supported_health_goal():
 
 def test_graph_budget_node_estimates_and_reports_over_budget(tmp_path, monkeypatch):
     monkeypatch.setattr(PriceFetcher, "CACHE_FILE", str(tmp_path / "price_cache.json"))
+    with pytest.raises(ValueError, match="预算校验未通过"):
+        build_menu_graph().invoke({
+            "agent": FakeAgent([_plan()], {"西红柿": "2个"}),
+            "prefs": UserPrefs(days=1, budget=1),
+            "shopping_optimizer": ShoppingListOptimizer(),
+            "budget_enforcer": BudgetEnforcerSkill(),
+            "save_output": False,
+        })
     result = build_menu_graph().invoke({
         "agent": FakeAgent([_plan()], {"西红柿": "2个"}),
-        "prefs": UserPrefs(days=1, budget=1),
+        "prefs": UserPrefs(days=1, budget=10),
         "shopping_optimizer": ShoppingListOptimizer(),
         "budget_enforcer": BudgetEnforcerSkill(),
         "save_output": False,
@@ -345,8 +380,8 @@ def test_graph_budget_node_estimates_and_reports_over_budget(tmp_path, monkeypat
     report = result["quality_report"]
     assert result["optimized_shopping"]["蔬菜"][0]["name"] == "西红柿"
     assert report["estimated_cost"] == 3.0
-    assert report["estimated_over_budget"] is True
-    assert report["budget_status"].startswith("模拟估价：预计超出预算")
+    assert report["estimated_over_budget"] is False
+    assert report["budget_status"].startswith("模拟估价：预算内")
 def test_graph_marks_health_assessment_incomplete_for_unknown_ingredients():
     unknown_meal = Meal("自制菜", {"家传香料粉": "1勺"}, ["混合"], RecipeMeta(1, 5, 4.0), base_servings=2)
     mealset = MealSet(main=unknown_meal)
