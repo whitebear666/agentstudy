@@ -39,3 +39,12 @@ def test_time_requirement_needs_actual_time_or_explicit_warning():
     key = case["must"][0]
     assert check_requirements(case, days, {}, prefs, None, {})[key] == "fail"
     assert check_requirements(case, days, {}, prefs, None, {}, ["部分整餐预计时间超过今日可用时间"])[key] == "pass"
+
+
+def test_weekday_dinner_warns_when_structure_search_falls_back():
+    agent = GroceryMealAgent(seed=42)
+    slow = meal("慢菜", 40)
+    agent.composer.compose_mealset = lambda **kw: MealSet(kw["candidates"][0].meal)
+    result = agent._compose_dinner(UserPrefs(dish_count=3), [CandidateMeal(slow, {})], set(), {}, True)
+    assert result.main == slow
+    assert any("整餐20分钟" in note for note in agent.last_schedule_notes)

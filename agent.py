@@ -507,6 +507,14 @@ class GroceryMealAgent:
         return weekday_candidates if dinner_date.weekday() < 5 else regular_candidates
 
     def _compose_dinner(self, prefs, candidates, used_names, shape, weekday):
+        result = self._compose_dinner_candidates(prefs, candidates, used_names, shape, weekday)
+        if weekday and mealset_total_time(result) > 20:
+            note = "未找到整餐20分钟内的工作日晚餐组合，已采用可用方案；时间为估算"
+            if note not in self.last_schedule_notes:
+                self.last_schedule_notes.append(note)
+        return result
+
+    def _compose_dinner_candidates(self, prefs, candidates, used_names, shape, weekday):
         """工作日按整餐时间挑选；无可行组合时保留最短方案并提示。"""
         if not weekday or not candidates:
             return self.composer.compose_mealset(prefs=prefs, candidates=candidates, used_names=used_names, **shape)
@@ -531,8 +539,6 @@ class GroceryMealAgent:
             return self.composer.compose_mealset(prefs=prefs, candidates=candidates, used_names=used_names, **shape)
         minutes, mealset, used = best
         used_names.update(used)
-        if minutes > 20:
-            self.last_schedule_notes.append("未找到整餐20分钟内的工作日晚餐组合，已采用较短方案；时间为估算")
         return mealset
 
     def _meal_shape(self, prefs: UserPrefs, meal_type: str) -> Dict[str, bool]:
