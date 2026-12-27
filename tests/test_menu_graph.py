@@ -39,6 +39,19 @@ def test_validation_feedback_only_contains_safe_constraints():
     assert safe_validation_feedback("预算校验未通过：私人数据", prefs)["reason"] == "budget"
 
 
+def test_proposal_overlap_counts_actual_meal_slots_without_claiming_causality():
+    from app.agents.menu_graph import _validate_plan
+
+    plan = _plan()
+    name = plan.breakfast.main.name
+    state = {"prefs": UserPrefs(days=1), "plans": [plan], "shopping": {},
+             "candidate_rankings": {"1:breakfast": [name], "1:dinner": ["未采用菜品"]}}
+    report = _validate_plan(state)["quality_report"]["proposal_overlap"]
+    assert report["proposed_meal_slots"] == 2
+    assert report["matched_meal_slots"] == 1
+    assert "不证明" in report["note"]
+
+
 def test_retry_returns_safe_validation_feedback_to_proposal(monkeypatch):
     calls = []
 
@@ -164,6 +177,7 @@ def test_graph_uses_model_candidate_ranking_before_deterministic_composition(mon
     })
     assert agent.candidate_rankings[0]["dinner"] == ["西红柿炒蛋"]
     assert result["proposal_status"] == "applied"
+    assert result["quality_report"]["proposal_overlap"]["proposed_meal_slots"] == 3
     assert result["quality_report"]["proposal_mode"] == "AI辅助候选排序；菜单由本地规则组合并校验"
     assert any(step.get("tool_name") == "search_recipes" for step in result["execution_trace"])
 

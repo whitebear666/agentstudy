@@ -427,6 +427,7 @@ def evaluate_case(case, seed, mode="local", planning_start=None):
                                       getattr(agent, "last_schedule_notes", ()))
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": tokens,
             "proposal_status": getattr(agent, "last_proposal_status", None) if mode != "local" else "disabled",
+            "proposal_overlap": getattr(agent, "last_proposal_overlap", None) if mode != "local" else None,
             "proposal_errors": proposal_errors,
             "requirements": requirements,
             "counts": dict(counts), "checks": checks, "unknown_spice_dishes": unknown_spice, "unknown_nutrition_days": unknown_days,

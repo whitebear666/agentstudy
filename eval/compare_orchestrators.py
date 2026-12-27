@@ -27,15 +27,21 @@ def compare(manual, graph):
         if left.get("proposal_status") != "applied" or right.get("proposal_status") != "applied":
             excluded.append({"id": key, "manual": left.get("proposal_status"), "graph": right.get("proposal_status")})
             continue
+        if any(not isinstance(row.get("proposal_overlap"), dict)
+               or row["proposal_overlap"].get("matched_meal_slots", 0) <= 0 for row in (left, right)):
+            excluded.append({"id": key, "reason": "missing_or_zero_candidate_overlap"})
+            continue
         metrics = {}
         for name in left["counts"].keys() & right["counts"].keys():
             x, y = left["counts"][name], right["counts"][name]
             metrics[name] = {"manual": x, "graph": y,
                              "rate_delta": round(y[0] / y[1] - x[0] / x[1], 4) if x[1] and y[1] else None}
         paired.append({"id": key, "manual_seconds": left["seconds"], "graph_seconds": right["seconds"],
-                       "manual_tokens": left["tokens"], "graph_tokens": right["tokens"], "metrics": metrics})
+                       "manual_tokens": left["tokens"], "graph_tokens": right["tokens"], "metrics": metrics,
+                       "manual_proposal_overlap": left.get("proposal_overlap"),
+                       "graph_proposal_overlap": right.get("proposal_overlap")})
     return {"paired_applied": paired, "excluded": excluded,
-            "note": "仅比较双方采用模型的样本；模型随机性和筛选偏差仍存在，空样本不能评价质量。"}
+            "note": "仅比较双方有候选交集的样本；交集不证明因果，模型随机性和筛选偏差仍存在。"}
 
 
 def main():

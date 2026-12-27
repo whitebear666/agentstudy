@@ -119,6 +119,22 @@ def _validate_plan(state: MenuPlanState) -> Dict[str, Any]:
                 raise ValueError("预算校验未通过：已知参考费用超过预算")
         report["retry_count"] = state.get("generation_attempt", 0)
         report["local_fallback"] = state.get("local_fallback", False)
+        rankings = state.get("candidate_rankings") or {}
+        if rankings:
+            proposed_slots = matched_slots = 0
+            for day in state.get("plans", []):
+                for kind in ("breakfast", "lunch", "dinner"):
+                    names = rankings.get(f"{day.day_index}:{kind}") or rankings.get(kind, [])
+                    if not names:
+                        continue
+                    proposed_slots += 1
+                    mealset = getattr(day, kind)
+                    selected = [meal for meal in (mealset.main, mealset.side, mealset.staple,
+                                                   mealset.soup, *mealset.extras) if meal]
+                    matched_slots += any(meal.name in names for meal in selected)
+            report["proposal_overlap"] = {"proposed_meal_slots": proposed_slots,
+                                          "matched_meal_slots": matched_slots,
+                                          "note": "仅表示候选与最终菜单有交集，不证明模型改变了选择"}
         return {"quality_report": report, "quality_error": None, "retry_available": False}
     except ValueError as exc:
         attempt = state.get("generation_attempt", 0)
@@ -305,6 +321,7 @@ def run_menu_graph(
     )
     agent.last_execution_trace = result.get("execution_trace", [])
     agent.last_proposal_status = result.get("proposal_status", "disabled")
+    agent.last_proposal_overlap = result.get("quality_report", {}).get("proposal_overlap")
     return result["plans"], result["shopping"]
 
 

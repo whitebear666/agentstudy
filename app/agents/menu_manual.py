@@ -40,4 +40,5 @@ def run_manual_menu(agent, prefs, *, pantry_data=None, enable_llm_proposal=False
     step("persist_plan", _persist_plan)
     agent.last_execution_trace = state["execution_trace"]
     agent.last_proposal_status = state.get("proposal_status", "disabled")
+    agent.last_proposal_overlap = state.get("quality_report", {}).get("proposal_overlap")
     return state["plans"], state["shopping"]
