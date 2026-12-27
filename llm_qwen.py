@@ -123,7 +123,7 @@ class ModelUsageTracker:
         if self.budget_exceeded:
             raise QwenAPIError("本次请求已达到模型 token 预算")
         estimated_input = _estimate_tokens((system or "") + prompt)
-        if self.total_tokens + estimated_input > self.budget_tokens:
+        if self.total_tokens + estimated_input >= self.budget_tokens:
             self.budget_exceeded = True
             raise QwenAPIError("本次请求已达到模型 token 预算")
         self.calls += 1
@@ -195,6 +195,24 @@ def track_model_usage(budget_tokens: Optional[int] = None, budget_seconds: Optio
         yield tracker
     finally:
         _usage_tracker.reset(token)
+
+
+@contextmanager
+def constrain_model_usage(budget_tokens: int, budget_seconds: float):
+    """子循环共享调用统计，但不得放宽外层请求预算。"""
+    existing = _usage_tracker.get()
+    if existing is None:
+        with track_model_usage(budget_tokens, budget_seconds) as tracker:
+            yield tracker
+        return
+    old_tokens, old_seconds = existing.budget_tokens, existing.budget_seconds
+    existing.budget_tokens = min(old_tokens, existing.total_tokens + max(0, budget_tokens))
+    existing.budget_seconds = min(old_seconds, time.monotonic() - existing.started_at + max(0, budget_seconds))
+    try:
+        yield existing
+    finally:
+        existing.budget_tokens, existing.budget_seconds = old_tokens, old_seconds
+        existing.budget_exceeded = existing.total_tokens > old_tokens
 
 
 def _begin_model_call(prompt: str, system: Optional[str]) -> Optional[int]:

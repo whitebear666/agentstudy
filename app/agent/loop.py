@@ -68,6 +68,12 @@ class AgentToolLoop:
         return {"args_summary": args, "result_summary": summary}
 
     def run(self, task: str, history: Optional[List[Dict[str, str]]] = None) -> AgentLoopResult:
+        from llm_qwen import constrain_model_usage
+
+        with constrain_model_usage(self.max_total_tokens, self.timeout_seconds):
+            return self._run(task, history)
+
+    def _run(self, task: str, history: Optional[List[Dict[str, str]]]) -> AgentLoopResult:
         self.last_trace = []
         self.last_usage = {"calls": 0, "total_tokens": 0, "source": "none"}
         if not isinstance(task, str) or not task.strip() or len(task) > 8000:

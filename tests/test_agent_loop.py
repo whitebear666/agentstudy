@@ -2,6 +2,27 @@ import json
 
 import pytest
 
+import llm_qwen
+
+
+def test_nested_model_constraints_preserve_outer_budget_and_restore():
+    with llm_qwen.track_model_usage(4000, 120) as outer:
+        outer.record({"total_tokens": 100, "source": "provider"}, "test", "test")
+        with llm_qwen.constrain_model_usage(600, 5) as inner:
+            assert inner is outer
+            assert inner.budget_tokens == 700
+            assert inner.remaining_seconds() <= 5
+            with pytest.raises(llm_qwen.QwenAPIError):
+                llm_qwen._begin_model_call("x" * 2000, None)
+        assert outer.budget_tokens == 4000
+        assert outer.budget_seconds == 120
+
+
+def test_standalone_model_constraint_caps_network_timeout():
+    with llm_qwen.constrain_model_usage(1000, 2) as tracker:
+        assert tracker.budget_tokens == 1000
+        assert 0 < llm_qwen._model_request_timeout() <= 2
+
 from app.agent.loop import AgentToolLoop
 from app.agent.tools import AgentToolError, AgentToolRegistry
 from models import Meal
