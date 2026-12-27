@@ -8,8 +8,11 @@ small typed errors so callers can decide whether to retry or fall back.
 from __future__ import annotations
 
 from datetime import date, timedelta
+from functools import lru_cache
 import math
 from typing import Any, Dict, List, Optional
+
+from jsonschema import Draft202012Validator
 
 import database
 from agent import GroceryMealAgent
@@ -87,6 +90,11 @@ TOOL_DEFINITIONS: Dict[str, Dict[str, Any]] = {
 }
 
 
+@lru_cache(maxsize=None)
+def _validator(name: str, direction: str) -> Draft202012Validator:
+    return Draft202012Validator(TOOL_DEFINITIONS[name][f"{direction}_schema"])
+
+
 class AgentToolRegistry:
     def __init__(
         self,
@@ -118,14 +126,24 @@ class AgentToolRegistry:
             raise AgentToolError("未授权的 Agent 工具")
         if not isinstance(arguments, dict):
             raise AgentToolError("工具参数必须是对象")
+        error = next(_validator(name, "input").iter_errors(arguments), None)
+        if error is not None:
+            # 只显示声明中的字段名，不输出参数值或校验器异常正文。
+            field = next(iter(error.absolute_path), None)
+            allowed = TOOL_DEFINITIONS[name]["input_schema"].get("properties", {})
+            label = field if isinstance(field, str) and field in allowed else "字段"
+            raise AgentToolError(f"工具参数无效：{label}")
         try:
-            return function(**arguments)
+            result = function(**arguments)
         except TypeError as exc:
             raise AgentToolError("工具参数与 schema 不匹配") from exc
         except AgentToolError:
             raise
         except Exception as exc:
             raise AgentToolError("工具执行失败，请稍后重试") from exc
+        if not _validator(name, "output").is_valid(result):
+            raise AgentToolError("工具输出不符合契约")
+        return result
 
     def get_pantry(self) -> Dict[str, Any]:
         if self.user_id is None:

@@ -48,6 +48,26 @@ def test_tool_registry_rejects_invalid_and_unknown_calls():
         registry.call("get_pantry", {})
 
 
+@pytest.mark.parametrize("name,arguments", [
+    ("get_recipe", {}),
+    ("get_pantry", {"user_id": 42}),
+    ("search_recipes", {"limit": True}),
+    ("get_expiring_items", {"days": 31}),
+    ("get_nutrition", {"recipe_names": []}),
+])
+def test_registry_enforces_input_contract(name, arguments):
+    registry = AgentToolRegistry(user_id=None, recipes=_recipes())
+    with pytest.raises(AgentToolError, match="参数无效"):
+        registry.call(name, arguments)
+
+
+def test_registry_rejects_invalid_tool_output():
+    registry = AgentToolRegistry(user_id=None, recipes=_recipes())
+    registry._functions["get_weather"] = lambda: {"source": "mock"}
+    with pytest.raises(AgentToolError, match="输出不符合契约"):
+        registry.call("get_weather", {})
+
+
 def test_pantry_history_and_feedback_tools_are_scoped_to_user(tool_db):
     other = database.create_user("other-tools@example.test", "hashed-password")
     database.upsert_pantry_item({"name": "豆腐", "quantity": 1, "unit": "盒", "category": "其他",
