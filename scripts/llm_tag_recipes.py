@@ -115,6 +115,10 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
     names = [recipe.get("name") for recipe in recipes]
     if priority - set(names) or any(names.count(name) != 1 for name in priority):
         raise ValueError("优先菜名不存在或在输入中不唯一")
+    if not checkpoint.exists():
+        # 即使首次调用失败，也保留身份信息供下次安全续跑。
+        _write_checkpoint(checkpoint, {"input_sha256": fingerprint, "label_identity": identity,
+                                       "completed": completed})
     # 检查点始终使用原始索引；优先顺序不改变输入指纹和输出顺序。
     order = sorted(range(len(recipes)), key=lambda i: names[i] not in priority)
     for index in order:

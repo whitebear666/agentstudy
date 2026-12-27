@@ -93,6 +93,18 @@ def test_failed_attempt_reports_only_error_type(tmp_path):
     assert diagnostics == {"error_type": "RuntimeError"}
 
 
+def test_first_failure_leaves_resumable_identity(tmp_path):
+    recipes = [{"name": "蒸蛋", "ingredients": {"鸡蛋": "2个"}, "steps": ["蒸熟"]}]
+    checkpoint = tmp_path / "checkpoint.json"
+    tag_with_checkpoint(recipes, Client(fail_at=1), checkpoint)
+    assert checkpoint.exists()
+    with pytest.raises(ValueError, match="不匹配"):
+        tag_with_checkpoint([{"name": "其他菜"}], Client(), checkpoint, resume=True)
+    result, attempted, completed = tag_with_checkpoint(recipes, Client(), checkpoint, resume=True)
+    assert (attempted, completed) == (1, 1)
+    assert result[0]["quality_tag_status"] == "model"
+
+
 def test_diagnostics_expose_status_without_sensitive_error_text(tmp_path):
     class FailingClient:
         def generate(self, *args, **kwargs):
