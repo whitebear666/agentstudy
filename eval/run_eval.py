@@ -221,7 +221,7 @@ def verify_pantry_shopping(plans, shopping, prefs, pantry):
                for key in demand.keys() | actual.keys())
 
 
-def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, schedule_notes=()):
+def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, schedule_notes=(), time_warnings=()):
     """逐条核验可观测约束；无证据的软偏好不冒充通过。"""
     meals = [m for day in plans for kind in MEALS for m in dishes(getattr(day, kind))]
     classifier = MealClassifierSkill()
@@ -259,11 +259,14 @@ def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, sched
             value = None
         elif requirement == "respect_time_or_report_data_insufficient":
             limit = (prefs.today_status or {}).get("time_limit")
-            known = bool(plans) and all(m.meta.cook_time_minutes for d in plans for k in MEALS
-                                        for m in dishes(getattr(d, k)))
+            known = bool(plans) and all(dishes(getattr(d, k)) and all(
+                m.meta.cook_time_minutes for m in dishes(getattr(d, k))) for d in plans for k in MEALS)
             if known and limit:
-                within = all(mealset_total_time(getattr(d, k)) <= limit for d in plans for k in MEALS)
-                value = within or any("超过今日可用时间" in note for note in schedule_notes)
+                required = {(d.day_index, k, mealset_total_time(getattr(d, k)), limit)
+                            for d in plans for k in MEALS if mealset_total_time(getattr(d, k)) > limit}
+                reported = {(w.get("day"), w.get("meal"), w.get("minutes"), w.get("limit"))
+                            for w in time_warnings if isinstance(w, dict)}
+                value = required <= reported
         elif requirement == "nutrition_report_present":
             value = bool(plans)  # The evaluator always produces an estimate or an insufficient-data status.
         elif requirement == "protein_estimate_present":
@@ -429,7 +432,8 @@ def evaluate_case(case, seed, mode="local", planning_start=None):
     checks["days"] = len(plans) == prefs.days
     checks["nonempty"] = all(dishes(getattr(d, k)) for d in plans for k in MEALS) and bool(plans)
     requirements = check_requirements(case, plans, shopping, prefs, cost, fixture_checks,
-                                      getattr(agent, "last_schedule_notes", ()))
+                                      getattr(agent, "last_schedule_notes", ()),
+                                      getattr(agent, "last_time_warnings", ()))
     return {"id": case["id"], "seconds": round(elapsed, 4), "tokens": tokens,
             "proposal_status": getattr(agent, "last_proposal_status", None) if mode != "local" else "disabled",
             "proposal_overlap": getattr(agent, "last_proposal_overlap", None) if mode != "local" else None,

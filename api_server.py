@@ -517,6 +517,12 @@ def _plan_reasons() -> List[str]:
     if prefs.feedback_avoid_recipes:
         reasons.append("已避开你反馈不喜欢或太麻烦的菜")
     reasons.extend(getattr(controller.agent, "last_schedule_notes", []))
+    meal_labels = {"breakfast": "早餐", "lunch": "午餐", "dinner": "晚餐"}
+    time_reasons = []
+    for warning in getattr(controller.agent, "last_time_warnings", []):
+        label = meal_labels.get(warning.get("meal"))
+        if label:
+            time_reasons.append(f"第{warning['day']}天{label}预计{warning['minutes']}分钟，超过可用时间{warning['limit']:g}分钟")
     status = prefs.today_status or {}
     if status:
         energy_labels = {"low": "有些疲惫", "normal": "状态正常", "high": "精力充足"}
@@ -530,7 +536,7 @@ def _plan_reasons() -> List[str]:
             air_labels = {"good": "良好", "moderate": "一般", "poor": "较差"}
             source_label = "模拟环境" if environment.get("source") == "mock" else "环境数据"
             reasons.append(f"已参考本次{source_label}上下文（空气等级{air_labels.get(environment.get('air_quality'), '未知')}）")
-    return reasons[:6]
+    return reasons[:6] + time_reasons
 
 
 def _recipe_payload() -> List[Dict[str, Any]]:

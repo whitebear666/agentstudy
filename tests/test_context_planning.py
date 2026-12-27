@@ -38,7 +38,24 @@ def test_time_requirement_needs_actual_time_or_explicit_warning():
     prefs = UserPrefs(days=1, today_status={"time_limit": 20})
     key = case["must"][0]
     assert check_requirements(case, days, {}, prefs, None, {})[key] == "fail"
-    assert check_requirements(case, days, {}, prefs, None, {}, ["部分整餐预计时间超过今日可用时间"])[key] == "pass"
+    assert check_requirements(case, days, {}, prefs, None, {}, ["部分整餐预计时间超过今日可用时间"])[key] == "fail"
+    from skills.cooking_profile import mealset_total_time
+    minutes = mealset_total_time(slow)
+    warnings = [{"day": 1, "meal": kind, "minutes": minutes, "limit": 20}
+                for kind in ("breakfast", "lunch", "dinner")]
+    assert check_requirements(case, days, {}, prefs, None, {}, time_warnings=warnings[:2])[key] == "fail"
+    assert check_requirements(case, days, {}, prefs, None, {}, time_warnings=warnings)[key] == "pass"
+    warnings[0]["day"] = 2
+    assert check_requirements(case, days, {}, prefs, None, {}, time_warnings=warnings)[key] == "fail"
+
+
+def test_time_warnings_reset_for_each_plan():
+    agent = GroceryMealAgent(seed=42)
+    agent.plan(UserPrefs(days=1, today_status={"time_limit": 1}), pantry_data={})
+    assert agent.last_time_warnings
+    assert all(w["day"] == 1 and w["minutes"] > w["limit"] for w in agent.last_time_warnings)
+    agent.plan(UserPrefs(days=1), pantry_data={})
+    assert agent.last_time_warnings == []
 
 
 def test_weekday_dinner_warns_when_structure_search_falls_back():

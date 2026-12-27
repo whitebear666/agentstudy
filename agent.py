@@ -211,6 +211,7 @@ class GroceryMealAgent:
         self.recipe_db: List[Meal] = []
         self.recipe_meta: Dict[str, dict] = {}
         self.last_schedule_notes: List[str] = []
+        self.last_time_warnings: List[dict] = []
 
         from llm_qwen import get_config_value
 
@@ -675,6 +676,7 @@ class GroceryMealAgent:
         dinner_candidates = candidate_window(dinner_pool, 520)
         weekday_dinner_candidates = self._weekday_dinner_candidates(dinner_candidates)
         self.last_schedule_notes = []
+        self.last_time_warnings = []
         planning_start = self.planning_start or date.today()
         has_weekday = any((planning_start + timedelta(days=i)).weekday() < 5 for i in range(prefs.days))
         if has_weekday:
@@ -754,10 +756,14 @@ class GroceryMealAgent:
             add_mealset(dp.dinner)
 
         limit = (prefs.today_status or {}).get("time_limit")
-        if type(limit) in (int, float) and limit > 0 and any(
-            mealset_total_time(getattr(day, kind)) > limit
-            for day in day_plans for kind in ("breakfast", "lunch", "dinner")
-        ):
+        if type(limit) in (int, float) and limit > 0:
+            for day in day_plans:
+                for kind in ("breakfast", "lunch", "dinner"):
+                    minutes = mealset_total_time(getattr(day, kind))
+                    if minutes > limit:
+                        self.last_time_warnings.append({"day": day.day_index, "meal": kind,
+                                                        "minutes": minutes, "limit": limit})
+        if self.last_time_warnings:
             self.last_schedule_notes.append("部分整餐预计时间超过今日可用时间，请调整菜数或预留更多时间")
         return day_plans, _subtract_pantry(normalize_shopping(need), pantry, self.planning_start)
 
