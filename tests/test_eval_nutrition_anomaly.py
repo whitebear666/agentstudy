@@ -9,7 +9,7 @@ def test_quality_evaluation_detects_known_extreme_calorie_fixture(monkeypatch):
     calculator.nutrition_db = {"测试食材": {"calories": 100, "protein": 1, "carbs": 1,
                                            "fat": 1, "unit_weight": 100}}
     monkeypatch.setattr("eval.run_eval.NutritionCalculator", lambda: calculator)
-    meals = [MealSet(Meal("测试餐", {"测试食材": f"{grams}g"}, [])) for grams in (4584, 3300, 3303)]
+    meals = [MealSet(Meal("测试餐", {"测试食材": f"{grams}g"}, [], base_servings=1)) for grams in (4584, 3300, 3303)]
     plans = [DayPlan(1, *meals)]
     totals = calculator.calculate_day_nutrition(plans[0])
     assert totals["breakfast"].calories == 4584

@@ -89,6 +89,8 @@ def test_dinner_light_does_not_score_other_meals():
     day = DayPlan(1, MealSet(hot), MealSet(hot), MealSet(unknown))
     assert light_spice_counts([day], UserPrefs(dinner_style="清淡")) == ([0, 0], 1)
     assert light_spice_counts([day], UserPrefs(cuisine="清淡")) == ([2, 2], 1)
+    assert light_spice_counts([day], UserPrefs(breakfast_style="清淡", lunch_style="清淡")) == ([2, 2], 0)
+    assert light_spice_counts([day], UserPrefs(cuisine="清淡", lunch_style="川菜")) == ([1, 1], 1)
 
 
 def test_structure_excludes_soup_and_staples():

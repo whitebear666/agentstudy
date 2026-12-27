@@ -184,13 +184,15 @@ class NutritionCalculator:
         # 未找到，返回默认值
         return NutritionInfo()
 
-    def unknown_ingredients(self, day_plan: DayPlan) -> List[str]:
+    def unknown_ingredients(self, day_plan: DayPlan, people: Optional[int] = None) -> List[str]:
         """列出营养数据库无法匹配的食材，避免把缺失数据误当成零营养。"""
         unknown = []
         for mealset in (day_plan.breakfast, day_plan.lunch, day_plan.dinner):
             for meal in (mealset.main, mealset.side, mealset.staple, mealset.soup, *mealset.extras):
                 if meal is None:
                     continue
+                if people is not None and not meal.base_servings:
+                    unknown.append(f"{meal.name}（基准人数未知）")
                 for name in meal.ingredients:
                     quantity, unit = self._parse_quantity(meal.ingredients[name])
                     entry = self._find_nutrition_entry(name)
@@ -198,24 +200,27 @@ class NutritionCalculator:
                         unknown.append(name)
         return list(dict.fromkeys(unknown))
 
-    def calculate_meal_nutrition(self, meal: Meal) -> NutritionInfo:
+    def calculate_meal_nutrition(self, meal: Meal, people: Optional[int] = None) -> NutritionInfo:
         """计算单个菜品的营养"""
         total = NutritionInfo()
+        if people is not None and not meal.base_servings:
+            return total
+        factor = people / meal.base_servings if people is not None else 1
 
         for ingredient, qty_str in meal.ingredients.items():
             qty, unit = self._parse_quantity(qty_str)
-            nutrition = self._get_ingredient_nutrition(ingredient, qty, unit)
+            nutrition = self._get_ingredient_nutrition(ingredient, qty * factor, unit)
             total += nutrition
 
         return total
 
-    def calculate_mealset_nutrition(self, mealset: MealSet) -> MealNutrition:
+    def calculate_mealset_nutrition(self, mealset: MealSet, people: Optional[int] = None) -> MealNutrition:
         """计算一餐（主菜+配菜+主食+汤）的营养"""
-        main_nut = self.calculate_meal_nutrition(mealset.main) if mealset.main else NutritionInfo()
-        side_nut = self.calculate_meal_nutrition(mealset.side) if mealset.side else None
-        staple_nut = self.calculate_meal_nutrition(mealset.staple) if mealset.staple else None
-        soup_nut = self.calculate_meal_nutrition(mealset.soup) if mealset.soup else None
-        extras_nutrition = [self.calculate_meal_nutrition(meal) for meal in mealset.extras]
+        main_nut = self.calculate_meal_nutrition(mealset.main, people) if mealset.main else NutritionInfo()
+        side_nut = self.calculate_meal_nutrition(mealset.side, people) if mealset.side else None
+        staple_nut = self.calculate_meal_nutrition(mealset.staple, people) if mealset.staple else None
+        soup_nut = self.calculate_meal_nutrition(mealset.soup, people) if mealset.soup else None
+        extras_nutrition = [self.calculate_meal_nutrition(meal, people) for meal in mealset.extras]
 
         total = main_nut
         if side_nut:
@@ -235,11 +240,11 @@ class NutritionCalculator:
             soup=soup_nut
         )
 
-    def calculate_day_nutrition(self, day_plan: DayPlan) -> Dict[str, NutritionInfo]:
+    def calculate_day_nutrition(self, day_plan: DayPlan, people: Optional[int] = None) -> Dict[str, NutritionInfo]:
         """计算一天的总营养"""
-        breakfast_nut = self.calculate_mealset_nutrition(day_plan.breakfast).total
-        lunch_nut = self.calculate_mealset_nutrition(day_plan.lunch).total
-        dinner_nut = self.calculate_mealset_nutrition(day_plan.dinner).total
+        breakfast_nut = self.calculate_mealset_nutrition(day_plan.breakfast, people).total
+        lunch_nut = self.calculate_mealset_nutrition(day_plan.lunch, people).total
+        dinner_nut = self.calculate_mealset_nutrition(day_plan.dinner, people).total
 
         return {
             "breakfast": breakfast_nut,
@@ -248,18 +253,18 @@ class NutritionCalculator:
             "total": breakfast_nut + lunch_nut + dinner_nut
         }
 
-    def calculate_plan_nutrition(self, day_plans: List[DayPlan]) -> List[Dict]:
+    def calculate_plan_nutrition(self, day_plans: List[DayPlan], people: Optional[int] = None) -> List[Dict]:
         """计算整个计划的营养"""
         results = []
         for day_plan in day_plans:
-            day_nut = self.calculate_day_nutrition(day_plan)
+            day_nut = self.calculate_day_nutrition(day_plan, people)
             results.append({
                 "day": day_plan.day_index,
                 "breakfast": day_nut["breakfast"].to_dict(),
                 "lunch": day_nut["lunch"].to_dict(),
                 "dinner": day_nut["dinner"].to_dict(),
                 "total": day_nut["total"].to_dict(),
-                "unknown_ingredients": self.unknown_ingredients(day_plan),
+                "unknown_ingredients": self.unknown_ingredients(day_plan, people),
             })
         return results
 

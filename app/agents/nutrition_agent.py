@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from skills.nutrition_calculator import NutritionCalculator
+from skills.nutrition_calculator import NutritionCalculator, NutritionInfo
 
 
 class NutritionAgent:
@@ -22,11 +22,11 @@ class NutritionAgent:
 
     def run(self, prefs: Any, plans: List[Any], quality_report: Dict[str, Any]) -> Dict[str, Any]:
         calculator = self.calculator
-        nutrition_by_day = calculator.calculate_plan_nutrition(plans)
+        nutrition_by_day = calculator.calculate_plan_nutrition(plans, prefs.people)
         goal_assessments = []
         if prefs.health_goal in calculator.GOAL_CONFIG:
             for plan in plans:
-                unknown_ingredients = calculator.unknown_ingredients(plan)
+                unknown_ingredients = calculator.unknown_ingredients(plan, prefs.people)
                 if unknown_ingredients:
                     goal_assessments.append({
                         "day": plan.day_index,
@@ -36,8 +36,11 @@ class NutritionAgent:
                         "suggestions": [],
                     })
                     continue
-                totals = calculator.calculate_day_nutrition(plan)
-                assessment = calculator.evaluate_by_goal(totals["total"], prefs.health_goal)
+                totals = calculator.calculate_day_nutrition(plan, prefs.people)
+                total = totals["total"]
+                per_person = NutritionInfo(**{key: getattr(total, key) / prefs.people
+                                              for key in ("calories", "protein", "carbs", "fat")})
+                assessment = calculator.evaluate_by_goal(per_person, prefs.health_goal)
                 goal_assessments.append({"day": plan.day_index, **assessment})
         has_unknown_nutrition = any(day["unknown_ingredients"] for day in nutrition_by_day)
         return {

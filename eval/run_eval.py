@@ -109,7 +109,8 @@ def light_spice_counts(plans, prefs):
     violations = known = unknown = 0
     for day in plans:
         for kind in MEALS:
-            if prefs.cuisine != "清淡" and not (kind == "dinner" and prefs.dinner_style == "清淡"):
+            style = getattr(prefs, f"{kind}_style", None) or prefs.cuisine
+            if "清淡" not in (style or ""):
                 continue
             for meal in dishes(getattr(day, kind)):
                 level = spicy_level(meal.tags)
@@ -170,8 +171,8 @@ def check_requirements(case, plans, shopping, prefs, cost, fixture_checks, sched
     clean = normalize_shopping(shopping)
     known_spice = [spicy_level(m.tags or {}) for m in meals]
     nutrition = NutritionCalculator()
-    known_days = [d for d in plans if not nutrition.unknown_ingredients(d)]
-    totals = [nutrition.calculate_day_nutrition(d) for d in known_days]
+    known_days = [d for d in plans if not nutrition.unknown_ingredients(d, prefs.people)]
+    totals = [nutrition.calculate_day_nutrition(d, prefs.people) for d in known_days]
     complete_nutrition = bool(plans) and len(known_days) == len(plans)
     results = {}
     for requirement in case.get("must", []):
@@ -301,15 +302,15 @@ def evaluate_case(case, seed, mode="local", planning_start=None):
     calorie_deviation = []
     nutrition_checks = []
     for day in plans:
-        unknown = nutrition.unknown_ingredients(day)
+        unknown = nutrition.unknown_ingredients(day, prefs.people)
         unknown_days += bool(unknown)
         if prefs.health_goal in nutrition.GOAL_CONFIG and not unknown:
             target = nutrition.GOAL_CONFIG[prefs.health_goal]["daily_calories"] * prefs.people
-            calories = nutrition.calculate_day_nutrition(day)["total"].calories
+            calories = nutrition.calculate_day_nutrition(day, prefs.people)["total"].calories
             calorie_deviation.append(max(0, abs(calories - target) - 200 * prefs.people))
             nutrition_checks.append({"day": day.day_index, "status": "estimated",
                                      "calories_per_person": round(calories / prefs.people, 1),
-                                     "protein_per_person": round(nutrition.calculate_day_nutrition(day)["total"].protein / prefs.people, 1)})
+                                     "protein_per_person": round(nutrition.calculate_day_nutrition(day, prefs.people)["total"].protein / prefs.people, 1)})
         elif prefs.health_goal in nutrition.GOAL_CONFIG:
             nutrition_checks.append({"day": day.day_index, "status": "insufficient_data", "unknown": unknown})
         for kind in MEALS:

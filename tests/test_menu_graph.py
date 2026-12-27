@@ -310,7 +310,7 @@ def test_graph_budget_node_estimates_and_reports_over_budget(tmp_path, monkeypat
     assert report["estimated_over_budget"] is True
     assert report["budget_status"].startswith("模拟估价：预计超出预算")
 def test_graph_marks_health_assessment_incomplete_for_unknown_ingredients():
-    unknown_meal = Meal("自制菜", {"家传香料粉": "1勺"}, ["混合"], RecipeMeta(1, 5, 4.0))
+    unknown_meal = Meal("自制菜", {"家传香料粉": "1勺"}, ["混合"], RecipeMeta(1, 5, 4.0), base_servings=2)
     mealset = MealSet(main=unknown_meal)
     plan = DayPlan(day_index=1, breakfast=mealset, lunch=mealset, dinner=mealset)
     result = build_menu_graph().invoke({
@@ -327,7 +327,7 @@ def test_graph_marks_health_assessment_incomplete_for_unknown_ingredients():
 
 
 def test_shared_menu_analysis_preserves_unknown_ingredient_warning():
-    unknown_meal = Meal("自制菜", {"家传香料粉": "1勺"}, ["混合"], RecipeMeta(1, 5, 4.0))
+    unknown_meal = Meal("自制菜", {"家传香料粉": "1勺"}, ["混合"], RecipeMeta(1, 5, 4.0), base_servings=2)
     mealset = MealSet(main=unknown_meal)
     plan = DayPlan(day_index=1, breakfast=mealset, lunch=mealset, dinner=mealset)
 

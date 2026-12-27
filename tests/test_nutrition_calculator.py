@@ -62,3 +62,15 @@ def test_piece_weight_and_nutrient_basis_are_distinct():
     assert calculator._quantity_ratio({"unit": "个", "unit_weight": 60}, 1, "个") == 0.6
     assert calculator._quantity_ratio({"unit": "ml", "unit_weight": 100}, 100, "g") is None
     assert calculator._quantity_ratio({"unit": "g", "unit_weight": 100}, 1, "根") is None
+
+
+def test_planned_nutrition_scales_known_servings_and_reports_unknown():
+    calculator = NutritionCalculator()
+    meal = Meal("蒸蛋", {"鸡蛋": "2个"}, ["蒸熟"], base_servings=2)
+    mealset = MealSet(meal)
+    day = DayPlan(1, mealset, mealset, mealset)
+    assert calculator.calculate_day_nutrition(day, 4)["total"].calories == 930
+    assert calculator.unknown_ingredients(day, 4) == []
+    meal.base_servings = None
+    assert calculator.calculate_day_nutrition(day, 4)["total"].calories == 0
+    assert calculator.unknown_ingredients(day, 4) == ["蒸蛋（基准人数未知）"]
