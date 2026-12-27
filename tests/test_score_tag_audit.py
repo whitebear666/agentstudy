@@ -1,6 +1,14 @@
 from scripts.score_tag_audit import score_rows
 
 
+def test_exported_time_columns_are_scored():
+    report = score_rows([{"自动时间分钟": "25", "人工时间分钟": "35"}])
+    assert report["reviewed_rows"] == 1
+    assert report["metrics"]["cook_time_minutes"] == {
+        "reviewed": 1, "invalid": 0, "mean_absolute_error": 10.0, "within_10_minutes": 1.0,
+    }
+
+
 def test_empty_human_audit_does_not_report_fake_accuracy():
     report = score_rows([{
         "自动辣度0-3": "2", "人工辣度0-3": "", "自动餐次": "lunch", "人工餐次": "",

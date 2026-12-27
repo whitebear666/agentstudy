@@ -76,8 +76,8 @@ def score_rows(rows: list[dict[str, str]]) -> dict[str, Any]:
     times = []
     invalid_times = 0
     for row in rows:
-        human, bad = _valid_manual(row.get("人工时间(分钟)", ""), "cook_time_minutes", "scalar")
-        auto = _value(row.get("自动时间(分钟)", ""), "scalar")
+        human, bad = _valid_manual(_time_cell(row, "人工"), "cook_time_minutes", "scalar")
+        auto = _value(_time_cell(row, "自动"), "scalar")
         invalid_times += bad
         if isinstance(human, int) and isinstance(auto, int):
             times.append(abs(human - auto))
@@ -105,12 +105,18 @@ def score_rows(rows: list[dict[str, str]]) -> dict[str, Any]:
         "expected_fields": expected_fields,
         "unreviewed_fields": expected_fields - reviewed_fields,
         "invalid_fields": invalid_fields,
-        "reviewed_rows": sum(any((row.get(column) or "").strip() for column in (
-            "人工辣度0-3", "人工餐次", "人工荤素", "人工菜品角色", "人工难度", "人工时间(分钟)",
-        )) for row in rows),
+        "reviewed_rows": sum(bool(_time_cell(row, "人工").strip()) or any(
+            (row.get(column) or "").strip() for column in (
+                "人工辣度0-3", "人工餐次", "人工荤素", "人工菜品角色", "人工难度",
+            )) for row in rows),
         "metrics": metrics,
         "status": status,
     }
+
+
+def _time_cell(row: dict[str, str], prefix: str) -> str:
+    # CSV 导出使用中文单位括号，旧表使用半角括号。
+    return (row.get(f"{prefix}时间分钟") or row.get(f"{prefix}时间(分钟)") or "")
 
 
 def main() -> None:
