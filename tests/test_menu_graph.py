@@ -25,6 +25,18 @@ def test_model_context_excludes_free_text_preferences():
     }
 
 
+def test_validation_feedback_only_contains_safe_constraints():
+    from app.agents.menu_proposal import safe_validation_feedback
+
+    prefs = UserPrefs(dish_count=3, meat_count=1, vegetable_count=2, avoid=["私人忌口"])
+    assert safe_validation_feedback("荤菜数不符：私人菜名", prefs) == {
+        "reason": "structure", "action": "重新选择餐次候选，满足本地数量要求",
+        "dish_count": 3, "meat_count": 1, "vegetable_count": 2,
+    }
+    assert safe_validation_feedback("菜单包含忌口：私人忌口", prefs)["reason"] == "restriction"
+    assert safe_validation_feedback("预算校验未通过：私人数据", prefs)["reason"] == "budget"
+
+
 def test_retry_returns_safe_validation_feedback_to_proposal(monkeypatch):
     calls = []
 

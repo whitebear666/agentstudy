@@ -75,6 +75,20 @@ def safe_preference_context(prefs: Any) -> Dict[str, Any]:
     return context
 
 
+def safe_validation_feedback(error: str, prefs: Any) -> Dict[str, Any]:
+    """Describe constraint failures without forwarding exception text or dish names."""
+    if error.startswith("预算校验未通过"):
+        return {"reason": "budget", "action": "优先选择成本较低的菜品"}
+    if "忌口" in error:
+        return {"reason": "restriction", "action": "更换候选菜品，由本地再次检查忌口"}
+    result = {"reason": "structure", "action": "重新选择餐次候选，满足本地数量要求"}
+    for key in ("dish_count", "meat_count", "vegetable_count"):
+        value = getattr(prefs, key, None)
+        if type(value) is int and 0 <= value <= 6:
+            result[key] = value
+    return result
+
+
 def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feedback: str | None = None) -> Tuple[Dict[str, List[str]], List[Dict[str, Any]]]:
     """Ask the model to rank catalog names; local filters remain authoritative."""
     # Custom recipes can contain private names and ingredients. Keep them local.
@@ -85,11 +99,7 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
     context = safe_preference_context(prefs)
     if validation_feedback:
         # Do not send raw validation errors: they can contain private recipe text.
-        context["previous_validation"] = (
-            "已知参考费用超预算，请优先选择成本较低的菜品"
-            if validation_feedback.startswith("预算校验未通过") else
-            "结构校验未通过，请重新排序以满足餐次数量和荤素约束"
-        )
+        context["previous_validation"] = safe_validation_feedback(validation_feedback, prefs)
     task = (
         "为菜单候选菜谱排序。先调用 search_recipes 一次，limit=10，不设筛选，"
         "可将同一菜名用于多个餐次；若确有必要再搜索一次。最终必须只返回 JSON："
