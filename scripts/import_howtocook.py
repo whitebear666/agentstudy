@@ -217,6 +217,35 @@ def explicit_batch_ingredients(md_text: str) -> dict[str, str]:
     return result if started else {}
 
 
+def explicit_single_serving_batch(md_text: str) -> tuple[int, dict[str, str]] | None:
+    """解析计算段中独立的固定人数和完整简单用量；遇到复杂表达即放弃。"""
+    lines = [line.strip() for line in split_sections(md_text).get("quantities", []) if line.strip()]
+    if len(lines) < 2:
+        return None
+    declaration = re.fullmatch(
+        r"(?:(?:一份正好够|一份约可供|一份可供)\s*)?(\d{1,2})\s*人(?:食用|吃)?(?:的版本|版本)?[。.!！]?",
+        lines[0],
+    )
+    if not declaration or not 1 <= int(declaration.group(1)) <= 20:
+        return None
+    ingredients = {}
+    pattern = re.compile(
+        r"[-*]\s*([^\s：:（）()、，,]+)\s*(?:[:：]\s*|\s+)"
+        r"(\d+(?:\.\d+)?)\s*(kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)"
+        r"(?:\s*[（(]约\s*\d+(?:\.\d+)?\s*(?:g|克|kg)[）)])?\s*", re.I
+    )
+    for line in lines[1:]:
+        match = pattern.fullmatch(line)
+        if not match:
+            # 不解释复杂用量；调用方保留原始未知项。
+            continue
+        name, amount, unit = match.groups()
+        if name in ingredients or float(amount) <= 0:
+            return None
+        ingredients[name] = amount + unit
+    return (int(declaration.group(1)), ingredients) if ingredients else None
+
+
 def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
     """
     返回：(recipe_dict 或 None, error_message 或 None)
