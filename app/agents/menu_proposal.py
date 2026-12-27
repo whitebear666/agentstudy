@@ -10,6 +10,21 @@ from app.agent.tools import AgentToolRegistry
 from skills.meal_classifier import MealClassifierSkill
 
 
+def menu_loop_limits() -> Dict[str, Any]:
+    """菜单预算不能放宽外层请求预算。"""
+    from llm_qwen import get_config_value
+
+    try:
+        tokens = int(get_config_value("MEAL_AGENT_MENU_MAX_TOKENS", "8000"))
+        seconds = float(get_config_value("MEAL_AGENT_MENU_TIMEOUT_SECONDS", "35"))
+        steps = int(get_config_value("MEAL_AGENT_MENU_MAX_TOOL_STEPS", "4"))
+    except (ValueError, TypeError):
+        raise ValueError("菜单工具预算配置无效") from None
+    if not (512 <= tokens <= 100000 and 1 <= seconds <= 600 and 1 <= steps <= 10):
+        raise ValueError("菜单工具预算配置超出允许范围")
+    return {"max_total_tokens": tokens, "timeout_seconds": seconds, "max_steps": steps}
+
+
 class MenuProposalError(ValueError):
     def __init__(self, error_type: str, trace: List[Dict[str, Any]]):
         self.error_type = error_type
@@ -128,8 +143,7 @@ def propose_recipe_rankings(agent: Any, prefs: Any, client: Any, validation_feed
         "当前偏好上下文：" + json.dumps(context, ensure_ascii=False)
     )
     loop = (loop_class or AgentToolLoop)(
-        client, registry, allowed_tools=["search_recipes", "get_weather"], max_steps=4,
-        max_total_tokens=8000, timeout_seconds=35,
+        client, registry, allowed_tools=["search_recipes", "get_weather"], **menu_loop_limits(),
     )
     try:
         result = loop.run(task)
