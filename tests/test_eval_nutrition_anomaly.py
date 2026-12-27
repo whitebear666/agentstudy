@@ -1,6 +1,11 @@
-from eval.run_eval import check_requirements
+from eval.run_eval import calorie_deviation_summary, check_requirements
 from models import DayPlan, Meal, MealSet, UserPrefs
 from skills.nutrition_calculator import NutritionCalculator
+
+
+def test_calorie_deviation_summary_preserves_missing_evidence():
+    assert calorie_deviation_summary([]) == {"mean_calorie_deviation": None, "calorie_deviation_days": 0}
+    assert calorie_deviation_summary([0, 200]) == {"mean_calorie_deviation": 100, "calorie_deviation_days": 2}
 
 
 def test_quality_evaluation_detects_known_extreme_calorie_fixture(monkeypatch):

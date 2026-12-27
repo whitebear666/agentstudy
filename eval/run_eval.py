@@ -47,6 +47,11 @@ def rate(bad, total):
     return round(bad / total, 4) if total else None
 
 
+def calorie_deviation_summary(deviations):
+    return {"mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
+            "calorie_deviation_days": len(deviations)}
+
+
 def compare_reports(baseline, current):
     """Compare only metrics with evidence in both reports."""
     if (baseline.get("cases_sha256") != current.get("cases_sha256")
@@ -520,7 +525,7 @@ def main():
               "proposal_groups": summarize_proposals(results),
               "requirement_status_counts": dict(requirement_statuses),
               "budget_status_counts": dict(budget_statuses),
-              "mean_calorie_deviation": sum(deviations) / len(deviations) if deviations else None,
+              **calorie_deviation_summary(deviations),
               "unknown_nutrition_days": sum(r["unknown_nutrition_days"] for r in results),
               "unknown_spice_dishes": sum(r["unknown_spice_dishes"] for r in results),
               "metrics": metrics, "average_seconds": sum(r["seconds"] for r in results) / len(results),
@@ -537,6 +542,10 @@ def main():
              "| 指标 | 分子 | 分母 | 比率 |", "|---|---:|---:|---:|"]
     lines += [f"| {k} | {v['numerator']} | {v['denominator']} | {v['rate'] if v['rate'] is not None else '不可评估'} |" for k, v in metrics.items()]
     lines += ["", f"平均耗时：{report['average_seconds']:.3f} 秒；模型 token：{report['model_tokens']}。", "逐例数据见同名 JSON。"]
+    deviation = report["mean_calorie_deviation"]
+    deviation_text = f"{deviation:.1f} 千卡" if deviation is not None else "不可评估"
+    lines.append(f"日热量偏差：{deviation_text}；有效天数 {report['calorie_deviation_days']}。"
+                 "按全体用餐人数计算，超出目标正负每人 200 千卡区间的部分取平均。")
     lines += [f"未知辣度菜品：{report['unknown_spice_dishes']}；营养数据不足天数：{report['unknown_nutrition_days']}。",
               f"模型建议状态统计：{json.dumps(dict(statuses), ensure_ascii=False)}。回退不算模型成功。",
               f"逐条约束核验：{json.dumps(dict(requirement_statuses), ensure_ascii=False)}；unverified 不计为通过。",
