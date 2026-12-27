@@ -7,7 +7,8 @@ import zipfile
 from pathlib import Path
 
 from scripts.import_howtocook import (explicit_batch_ingredients, explicit_servings, guess_title,
-                                      explicit_single_serving_batch)
+                                      explicit_single_serving_batch, explicit_complete_batch, merge_complete_batch,
+                                      merge_partial_batch, parse_steps_block, split_sections)
 
 
 def repair_quantities(recipes, archive, *, candidates=None):
@@ -28,8 +29,24 @@ def repair_quantities(recipes, archive, *, candidates=None):
         servings = explicit_servings(matches[0])
         ingredients = explicit_batch_ingredients(matches[0])
         if not servings or not ingredients:
+            complete = explicit_complete_batch(matches[0])
+            if complete:
+                count, values = complete
+                merged = merge_complete_batch(recipe.get("ingredients", {}), values)
+                source_steps = parse_steps_block(split_sections(matches[0]).get("steps", []))
+                if merged and source_steps and source_steps == recipe.get("steps"):
+                    servings, ingredients = count, merged
+        if not servings or not ingredients:
             batch = explicit_single_serving_batch(matches[0])
             if batch:
+                merged = merge_partial_batch(recipe.get("ingredients", {}), batch[1])
+                source_steps = parse_steps_block(split_sections(matches[0]).get("steps", []))
+                if merged and merged != recipe.get("ingredients") and source_steps and source_steps == recipe.get("steps"):
+                    recipe["base_servings"] = batch[0]
+                    recipe["base_servings_source"] = "source_partial"
+                    recipe["ingredients"] = merged
+                    changed.append(recipe["name"])
+                    continue
                 if candidates is not None:
                     candidates.append({"name": recipe["name"], "servings": batch[0],
                                        "partial_quantities": batch[1],

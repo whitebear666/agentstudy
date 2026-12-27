@@ -186,7 +186,7 @@ def verify_pantry_shopping(plans, shopping, prefs, pantry):
     for day in plans:
         for kind in MEALS:
             for meal in dishes(getattr(day, kind)):
-                if not meal.base_servings:
+                if not meal.base_servings or meal.quantities_partial:
                     return None
                 for name, quantity in meal.ingredients.items():
                     parsed = _parse_shopping_quantity(quantity)

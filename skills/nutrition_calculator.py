@@ -193,6 +193,8 @@ class NutritionCalculator:
                     continue
                 if people is not None and not meal.base_servings:
                     unknown.append(f"{meal.name}（基准人数未知）")
+                if meal.quantities_partial:
+                    unknown.append(f"{meal.name}（用量仅部分核实）")
                 for name in meal.ingredients:
                     quantity, unit = self._parse_quantity(meal.ingredients[name])
                     entry = self._find_nutrition_entry(name)

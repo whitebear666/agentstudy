@@ -294,7 +294,9 @@ class GroceryMealAgent:
             tags = _get_tags(cleaned)
             raw_servings = cleaned.get("base_servings", tags.get("base_servings"))
             servings = raw_servings if isinstance(raw_servings, int) and 1 <= raw_servings <= 20 else None
-            meals.append(Meal(name=nm, ingredients=ing2, steps=steps2, meta=build_recipe_meta(nm, steps2, tags), tags=tags, base_servings=servings))
+            meals.append(Meal(name=nm, ingredients=ing2, steps=steps2, meta=build_recipe_meta(nm, steps2, tags),
+                              tags=tags, base_servings=servings,
+                              quantities_partial=cleaned.get("base_servings_source") == "source_partial"))
             meta[nm] = tags
 
         return meals, meta

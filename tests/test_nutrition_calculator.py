@@ -2,6 +2,14 @@ from models import DayPlan, Meal, MealSet
 from skills.nutrition_calculator import NutritionCalculator
 
 
+def test_partial_source_never_claims_complete_nutrition():
+    calculator = NutritionCalculator()
+    meal = Meal("部分菜谱", {"鸡蛋": "2个"}, ["煮熟"], base_servings=2, quantities_partial=True)
+    mealset = MealSet(main=meal)
+    plan = DayPlan(day_index=1, breakfast=mealset, lunch=mealset, dinner=mealset)
+    assert "部分菜谱（用量仅部分核实）" in calculator.unknown_ingredients(plan, 2)
+
+
 def test_markdown_report_does_not_claim_health_goal_passes_with_unknown_food():
     calculator = NutritionCalculator()
     calculator.nutrition_db = {}

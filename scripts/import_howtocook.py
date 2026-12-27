@@ -217,6 +217,70 @@ def explicit_batch_ingredients(md_text: str) -> dict[str, str]:
     return result if started else {}
 
 
+def merge_complete_batch(original, quantities):
+    """保留原食材名称，拒绝遗漏或歧义匹配的批次。"""
+    def key(name):
+        return re.sub(r"\s*[（(][^）)]*[）)]\s*$", "", name).strip()
+
+    indexed = {}
+    for name, amount in quantities.items():
+        normalized = key(name)
+        if normalized in indexed:
+            return None
+        indexed[normalized] = amount
+    names = [key(name) for name in original]
+    if len(set(names)) != len(names) or set(names) != set(indexed):
+        return None
+    return {name: indexed[key(name)] for name in original}
+
+
+def merge_partial_batch(original, quantities):
+    """只更新唯一匹配项，未解析食材保持原来的未知用量。"""
+    def key(name):
+        return re.sub(r"\s*[（(][^）)]*[）)]\s*$", "", name).strip()
+
+    names = [key(name) for name in original]
+    values = [key(name) for name in quantities]
+    if len(set(names)) != len(names) or len(set(values)) != len(values):
+        return None
+    indexed = {key(name): amount for name, amount in quantities.items()}
+    if not set(indexed).issubset(names):
+        return None
+    return {name: indexed.get(key(name), amount) for name, amount in original.items()}
+
+
+def explicit_complete_batch(md_text: str) -> tuple[int, dict[str, str]] | None:
+    """仅接受计算段全部行均为确定用量的固定人数批次。"""
+    # 步骤出现额外的范围用量时，计算段可能并不完整。
+    steps = "\n".join(split_sections(md_text).get("steps", []))
+    if re.search(r"\d+(?:\.\d+)?\s*(?:kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)?\s*[-~～至]\s*\d+(?:\.\d+)?\s*(?:kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)", steps, re.I):
+        return None
+    lines = [line.strip() for line in split_sections(md_text).get("quantities", []) if line.strip()]
+    if len(lines) < 2:
+        return None
+    declaration = re.fullmatch(
+        r"(?:(?:一份正好够|一份约可供|一份可供)\s*)?(\d{1,2})\s*人(?:食用|吃)?(?:的版本|版本)?[。.!！]?",
+        lines[0],
+    )
+    if not declaration or not 1 <= int(declaration.group(1)) <= 20:
+        return None
+    pattern = re.compile(
+        r"[-*]\s*([^\s：:（）()、，,]+)\s*(?:[:：]\s*|\s+)"
+        r"(\d+(?:\.\d+)?)\s*(kg|g|ml|克|公斤|斤|个|片|颗|瓣|只|根)"
+        r"(?:\s*[（(]约\s*\d+(?:\.\d+)?\s*(?:g|克|kg)\s*[）)])?\s*", re.I
+    )
+    ingredients = {}
+    for line in lines[1:]:
+        match = pattern.fullmatch(line)
+        if not match or any(word in line[1:] for word in ("或", "可选", "*")):
+            return None
+        name, amount, unit = match.groups()
+        if name in ingredients or float(amount) <= 0:
+            return None
+        ingredients[name] = amount + unit
+    return int(declaration.group(1)), ingredients
+
+
 def explicit_single_serving_batch(md_text: str) -> tuple[int, dict[str, str]] | None:
     """解析计算段中独立的固定人数和完整简单用量；遇到复杂表达即放弃。"""
     lines = [line.strip() for line in split_sections(md_text).get("quantities", []) if line.strip()]
@@ -309,6 +373,13 @@ def parse_recipe_md(md_path: Path) -> Tuple[dict | None, str | None]:
         quantities = explicit_batch_ingredients(text)
         if quantities:
             recipe["ingredients"] = quantities
+    else:
+        batch = explicit_complete_batch(text)
+        if batch:
+            merged = merge_complete_batch(ingredients, batch[1])
+            if merged:
+                recipe["base_servings"], recipe["ingredients"] = batch[0], merged
+                recipe["base_servings_source"] = "source_explicit"
     return recipe, None
 
 

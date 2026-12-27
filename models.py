@@ -55,6 +55,7 @@ class Meal:
     meta: RecipeMeta = field(default_factory=RecipeMeta)
     tags: Dict[str, object] = field(default_factory=dict)
     base_servings: Optional[int] = None
+    quantities_partial: bool = False
 
 
 @dataclass
