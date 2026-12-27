@@ -100,9 +100,10 @@ class MealComposerSkill:
             used_names.add(soup.meal.name)
 
         extras: List[Meal] = []
-        selected = [meal for meal in (main.meal, side.meal if side else None) if meal]
-        meat_now = sum(self.classifier.classify(m.name, m.ingredients).is_protein for m in selected)
-        veg_now = sum(self.classifier.classify(m.name, m.ingredients).is_veg for m in selected)
+        selected = [candidate for candidate in (main, side) if candidate]
+        features = [self.classifier.classify(c.meal.name, c.meal.ingredients, c.tags) for c in selected]
+        meat_now = sum(f.is_protein for f in features)
+        veg_now = sum(f.is_veg for f in features)
         for _ in range(max(0, extra_count)):
             need_meat = target_meat_count is not None and meat_now < target_meat_count
             need_veg = target_vegetable_count is not None and veg_now < target_vegetable_count
@@ -112,9 +113,9 @@ class MealComposerSkill:
                 break
             used_names.add(extra.meal.name)
             extras.append(extra.meal)
-            features = self.classifier.classify(extra.meal.name, extra.meal.ingredients)
-            meat_now += int(features.is_protein)
-            veg_now += int(features.is_veg)
+            feature = self.classifier.classify(extra.meal.name, extra.meal.ingredients, extra.tags)
+            meat_now += int(feature.is_protein)
+            veg_now += int(feature.is_veg)
 
         return MealSet(
             main=main.meal,

@@ -41,6 +41,7 @@ class MealClassifierSkill:
         "菜", "白菜", "生菜", "菠菜", "西兰花", "花菜", "黄瓜", "西红柿", "番茄", "土豆", "胡萝卜", "洋葱",
         "葱", "姜", "蒜", "香菇", "蘑菇", "青椒", "红椒", "茄子", "豆角", "芹菜"
     ]
+    SEASONINGS = ("鸡精", "鸡粉", "蚝油", "鱼露", "鱼香", "虾皮粉", "牛肉粉调味", "鸡汁", "鸡汤粉", "肉桂")
 
     def classify(self, name: str, ingredients: Dict[str, str], tags: Dict | None = None) -> MealFeatures:
         tags = tags or {}
@@ -52,9 +53,10 @@ class MealClassifierSkill:
         is_staple = "staple" in roles or any(k in n for k in self.STAPLE_NAME_KW) or any(any(k in ing for k in ["米", "面"]) for ing in ing_names)
         is_soup = "soup" in roles or bool(tags.get("is_soup")) or any(k in n for k in self.SOUP_NAME_KW)
 
-        is_protein = tags.get("protein_level") == "high" or any(
-            any(k in ing for k in self.PROTEIN_ING_KW) for ing in ing_names
-        ) or (tags.get("quality_source") == "model" and tags.get("quality_diet_type") in ("meat", "mixed"))
+        protein_ingredients = [ing for ing in ing_names if not any(s in ing for s in self.SEASONINGS)]
+        # 旧 protein_level 由全文关键词推断，可能仅命中鸡精等调味料。
+        is_protein = any(any(k in ing for k in self.PROTEIN_ING_KW) for ing in protein_ingredients) or (
+            tags.get("quality_source") == "model" and tags.get("quality_diet_type") in ("meat", "mixed"))
         # A mixed dish is counted in the protein slot, not twice as both meat and vegetable.
         is_veg = not is_protein and (
             bool(tags.get("vegetable_forward"))
