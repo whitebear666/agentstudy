@@ -14,6 +14,8 @@ Related modules:
 from __future__ import annotations
 
 from datetime import date, datetime
+import hashlib
+import json
 import re
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -130,6 +132,13 @@ def validate_quality_tags(value: Any) -> Dict[str, Any]:
     return {"spicy_level": level, "meal_types": sorted(set(meals)), "diet_type": diet, "dish_role": sorted(set(roles))}
 
 
+def label_input_digest(recipe: dict) -> str:
+    """Bind model labels to the exact recipe fields supplied for labeling."""
+    payload = {key: recipe.get(key) for key in ("name", "ingredients", "steps")}
+    encoded = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(encoded.encode("utf-8")).hexdigest()
+
+
 def _ensure_list(value: Any) -> List[str]:
     if isinstance(value, list):
         return [str(item) for item in value if str(item).strip()]
@@ -204,7 +213,8 @@ def clean_recipe_object(obj: dict) -> Optional[dict]:
     cleaned["tags"] = infer_quality_tags(name, ingredients, steps, obj.get("tags") if isinstance(obj.get("tags"), dict) else {})
     # 模型标签只在来源明确且字段有效时参与排序；已知较高辣度不能被覆盖。
     quality = obj.get("quality_tags")
-    if obj.get("quality_tag_status") == "model" and isinstance(quality, dict):
+    if (obj.get("quality_tag_status") == "model" and isinstance(quality, dict)
+            and obj.get("quality_input_sha256") == label_input_digest(obj)):
         try:
             quality = validate_quality_tags(quality)
         except ValueError:

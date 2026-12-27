@@ -2,6 +2,7 @@ import json
 
 from llm_qwen import QwenAPIError
 from scripts.llm_tag_recipes import _validate_tags, tag_recipes
+from skills.recipe_quality import label_input_digest
 
 
 class FakeClient:
@@ -22,6 +23,7 @@ def test_model_tags_are_added_without_replacing_legacy_tags():
     assert tagged["tags"] == original["tags"]
     assert tagged["quality_tags"]["dish_role"] == ["main"]
     assert tagged["quality_tag_status"] == "model"
+    assert tagged["quality_input_sha256"] == label_input_digest(original)
 
 
 def test_invalid_model_tags_fall_back_and_keep_error_type_only():

@@ -4,7 +4,7 @@ import pytest
 
 from agent import GroceryMealAgent
 from skills.meal_classifier import MealClassifierSkill
-from skills.recipe_quality import clean_recipe_object
+from skills.recipe_quality import clean_recipe_object, label_input_digest
 
 
 def test_model_tags_feed_planner_without_overwriting_original(tmp_path, monkeypatch):
@@ -12,6 +12,7 @@ def test_model_tags_feed_planner_without_overwriting_original(tmp_path, monkeypa
               "tags": {"spicy": "hot"}, "quality_tag_status": "model",
               "quality_tags": {"spicy_level": 0, "meal_types": ["dinner"],
                                "diet_type": "meat", "dish_role": ["main"]}}
+    source["quality_input_sha256"] = label_input_digest(source)
     path = tmp_path / "recipes.json"
     path.write_text(json.dumps([source], ensure_ascii=False), encoding="utf-8")
     monkeypatch.setenv("MEAL_AGENT_RECIPE_FILE", str(path))
@@ -21,6 +22,17 @@ def test_model_tags_feed_planner_without_overwriting_original(tmp_path, monkeypa
     assert meal.tags["meal_type"] == ["dinner"]
     assert MealClassifierSkill().classify(meal.name, meal.ingredients, meal.tags).is_protein
     assert source["tags"]["spicy"] == "hot"
+
+
+def test_stale_or_unfingerprinted_model_labels_are_not_applied():
+    source = {"name": "测试菜", "ingredients": {"白菜": "100g"}, "steps": ["煮熟"],
+              "quality_tag_status": "model", "quality_tags": {"spicy_level": 3,
+              "meal_types": ["dinner"], "diet_type": "meat", "dish_role": ["main"]}}
+    assert "quality_source" not in clean_recipe_object(source)["tags"]
+    source["quality_input_sha256"] = label_input_digest(source)
+    assert clean_recipe_object(source)["tags"]["quality_source"] == "model"
+    source["steps"] = ["清洗", "炒熟"]
+    assert "quality_source" not in clean_recipe_object(source)["tags"]
 
 
 def test_rule_fallback_does_not_override_legacy_tags():

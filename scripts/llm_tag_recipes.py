@@ -18,7 +18,7 @@ if str(ROOT) not in sys.path:
 
 from llm_qwen import QwenAPIError, get_qwen_client, safe_model_error_details, track_model_usage
 from scripts.tag_recipes import infer_tags, load_json, save_json
-from skills.recipe_quality import validate_quality_tags
+from skills.recipe_quality import label_input_digest, validate_quality_tags
 from tools import resolve_project_path
 
 
@@ -51,6 +51,7 @@ def tag_recipes(recipes: List[Dict[str, Any]], client: Any) -> List[Dict[str, An
             raw = client.generate(prompt, system=SYSTEM, temperature=0, response_format={"type": "json_object"})
             recipe["quality_tags"] = _validate_tags(json.loads(raw))
             recipe["quality_tag_status"] = "model"
+            recipe["quality_input_sha256"] = label_input_digest(source)
         except Exception as exc:
             recipe["quality_tags"] = fallback_quality
             recipe["quality_tag_status"] = "rule_fallback"
@@ -106,7 +107,8 @@ def tag_with_checkpoint(recipes, client, checkpoint: Path, *, resume=False, limi
         for index, item in completed.items():
             if (not index.isdigit() or not 0 <= int(index) < len(recipes) or not isinstance(item, dict)
                     or item.get("quality_tag_status") != "model"
-                    or item.get("name") != recipes[int(index)].get("name")):
+                    or item.get("name") != recipes[int(index)].get("name")
+                    or item.get("quality_input_sha256") != label_input_digest(recipes[int(index)])):
                 raise ValueError("检查点记录无效")
             tags = _validate_tags(item.get("quality_tags"))
             completed[index] = {**recipes[int(index)], "quality_tags": tags, "quality_tag_status": "model"}

@@ -5,19 +5,22 @@ import csv
 import json
 from pathlib import Path
 
-from skills.recipe_quality import validate_quality_tags
+from skills.recipe_quality import label_input_digest, validate_quality_tags
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def coverage(recipes, audit_names=()):
-    counts = {"total": len(recipes), "valid_model": 0, "invalid_model": 0, "pending_or_fallback": 0,
+    counts = {"total": len(recipes), "valid_model": 0, "invalid_model": 0, "stale_or_unverified": 0, "pending_or_fallback": 0,
               "known_spice": 0, "known_meals": 0, "known_diet": 0, "known_roles": 0,
               "audit_matched": 0, "audit_total": len(audit_names)}
     matched = set()
     for recipe in recipes:
         if recipe.get("quality_tag_status") != "model":
             counts["pending_or_fallback"] += 1
+            continue
+        if recipe.get("quality_input_sha256") != label_input_digest(recipe):
+            counts["stale_or_unverified"] += 1
             continue
         try:
             tags = validate_quality_tags(recipe.get("quality_tags"))

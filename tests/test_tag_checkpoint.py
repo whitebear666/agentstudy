@@ -82,6 +82,20 @@ def test_resume_rejects_changed_model_or_endpoint(tmp_path):
     assert second.calls == 0
 
 
+def test_resume_rejects_unverified_legacy_checkpoint(tmp_path):
+    import json
+
+    recipes = [{"name": "蒸蛋", "ingredients": {"鸡蛋": "2个"}, "steps": ["蒸熟"]}]
+    checkpoint = tmp_path / "checkpoint.json"
+    client = Client()
+    tag_with_checkpoint(recipes, client, checkpoint)
+    saved = json.loads(checkpoint.read_text(encoding="utf-8"))
+    del saved["completed"]["0"]["quality_input_sha256"]
+    checkpoint.write_text(json.dumps(saved), encoding="utf-8")
+    with pytest.raises(ValueError, match="记录无效"):
+        tag_with_checkpoint(recipes, client, checkpoint, resume=True)
+
+
 def test_failed_attempt_reports_only_error_type(tmp_path):
     diagnostics = {}
     result, attempted, completed = tag_with_checkpoint(
